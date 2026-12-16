@@ -42,7 +42,8 @@ const TABLA_PERSONAS = 'Puntos Focales';
 const ESQUEMAS = {
   'Puntos Focales': ['id', 'created_at', 'codigo_acceso', 'nombre_completo', 'correo', 'correo_institucional', 'telefono', 'whatsapp', 'subcomite', 'rol', 'foto_url'],
   'Subcomites': ['id', 'letra', 'nombre', 'ministerio', 'direccion_general'],
-  'documentos': ['id', 'created_at', 'nombre_archivo', 'subcomite', 'subido_por', 'version', 'confidencialidad', 'url_archivo', 'importante'],
+  'documentos': ['id', 'created_at', 'nombre_archivo', 'subcomite', 'subido_por', 'version', 'confidencialidad', 'url_archivo', 'importante', 'tipo_documento', 'referencia', 'asunto', 'origen', 'destinatario', 'fecha_documento', 'idioma', 'palabras_clave', 'descripcion', 'plazo', 'estado_doc', 'metadatos'],
+  'metadatos_def': ['id', 'created_at', 'nombre', 'tipo', 'opciones', 'orden', 'creado_por'],
   'mensajes': ['id', 'created_at', 'grupo', 'remitente_nombre', 'remitente_rol', 'remitente_codigo', 'contenido', 'archivo_nombre', 'archivo_url'],
   'reuniones': ['id', 'created_at', 'titulo', 'fecha', 'hora', 'hora_fin', 'subcomite', 'descripcion', 'videollamada', 'invitar', 'meet_link', 'evento_id'],
   'muro': ['id', 'created_at', 'autor_codigo', 'autor_nombre', 'autor_rol', 'autor_subcomite', 'autor_foto_url', 'texto', 'archivo_nombre', 'archivo_url'],
@@ -50,9 +51,10 @@ const ESQUEMAS = {
   'muro_likes': ['id', 'created_at', 'post_id', 'autor_codigo'],
   '_archivos': ['ruta', 'file_id', 'url', 'url_antigua', 'created_at'],
   'proyectos': ['id', 'created_at', 'updated_at', 'titulo', 'tipo', 'tipologia', 'subcomite', 'estado', 'equipo', 'creado_por', 'creado_por_nombre', 'puntuacion', 'datos'],
-  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el', 'importante'],
+  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el', 'importante', 'ayuda_memoria', 'ayuda_url'],
   'paises': ['id', 'codigo', 'orden', 'nombre', 'nombre_pt', 'bandera', 'capital', 'datos', 'actualizado'],
   '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira'],
+  'grupos_chat': ['id', 'created_at', 'nombre', 'descripcion', 'miembros', 'admins', 'creado_por', 'creado_por_nombre'],
   '_archivado': ['id', 'creado', 'estado', 'archivos', 'total_bytes', 'procesados', 'liberado', 'aprobado_por', 'aprobado_el', 'terminado', 'errores'],
   '_accesos': ['id', 'creado', 'correo', 'codigo', 'nombre', 'cargo', 'estado', 'clave', 'clave_enviada', 'aprobado_por', 'aprobado_el', 'expira']
 };
@@ -184,7 +186,7 @@ function ejecutarPeticion_(p) {
   if (!sesion) throw new Error('Sesión no válida. Vuelva a entrar con su correo.');
   if (op === 'subir') return conBloqueo_(() => subirArchivo_(p.ruta, p.nombre, p.tipo, p.base64));
   if (op === 'borrarArchivos') return conBloqueo_(() => borrarArchivosPorRuta_(p.rutas || []));
-  if (op === 'videollamada') return crearVideollamadaInstantanea_(p.titulo, sesion);
+  if (op === 'videollamada') return crearVideollamadaInstantanea_(p.titulo, sesion, p.grupo);
   if (op === 'yo') return leerTabla_(TABLA_PERSONAS).find(f => String(f.codigo_acceso) === String(sesion.codigo_acceso)) || null;
   if (op === 'invitar') return conBloqueo_(() => invitarPersona_(p.codigo, sesion));
   if (op === 'accesosListar') return accesosListar_(sesion);
@@ -195,7 +197,7 @@ function ejecutarPeticion_(p) {
   if (op === 'almacenamientoRevisar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); revisarAlmacenamiento(); return estadoAlmacenamiento_(); }
   if (op === 'archivadoAprobar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return aprobarArchivado_(p.id, sesion.nombre_completo || sesion.codigo_acceso); }
   if (op === 'archivadoDescartar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return conBloqueo_(() => actualizar_('_archivado', { estado: 'descartado' }, [['eq', 'id', p.id], ['eq', 'estado', 'pendiente']]).length > 0); }
-  if (op === 'bandejaRepartir') return conBloqueo_(() => bandejaRepartir_(p.id, p.asignado_a, p.plazo, p.notas, sesion));
+  if (op === 'bandejaRepartir') return bandejaRepartir_(p.id, p.asignado_a, p.plazo, p.notas, sesion, p.ayuda);
   if (op === 'bandejaEstado') return conBloqueo_(() => bandejaEstado_(p.id, p.estado, p.notas, sesion));
   if (op === 'bandejaImportar') { if (!veTodo_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return importarCorreoCPLP(); }
   if (op === 'avisarEquipoProyecto') return avisarEquipoProyecto_(p.id, p.nuevos || [], sesion);
@@ -273,8 +275,46 @@ function autorizarTabla_(p, sesion) {
     if (p.op === 'delete' && porCodigo && String(filtros[0][2]).toUpperCase() === yo) throw new Error('No puede borrarse a sí mismo');
     return;
   }
-  if ((p.tabla === 'Subcomites' || p.tabla === 'paises') && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar esto');
+  if ((p.tabla === 'Subcomites' || p.tabla === 'paises' || p.tabla === 'metadatos_def') && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar esto');
   if (p.tabla === 'bandeja' && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar la bandeja');
+  if (p.tabla === 'mensajes' && p.op === 'insert') {
+    const ok = gruposChatPermitidos_(sesion);
+    (Array.isArray(p.valores) ? p.valores : [p.valores]).forEach(v => {
+      if (!ok[String(v.grupo || '')]) throw new Error('No pertenece a este grupo');
+      v.remitente_codigo = yo; v.remitente_nombre = sesion.nombre_completo || v.remitente_nombre;
+    });
+  }
+  if (p.tabla === 'mensajes' && (p.op === 'delete' || p.op === 'update')) {
+    leerTabla_('mensajes').filter(f => cumpleFiltros_(f, filtros)).forEach(m => {
+      if (String(m.remitente_codigo || '').toUpperCase() !== yo && !esCoordinacion_(yo)) throw new Error('Solo puede borrar sus propios mensajes');
+    });
+  }
+  if (p.tabla === 'grupos_chat') {
+    if (p.op === 'insert') {
+      const v = p.valores || {};
+      const miembros = String(v.miembros || '').toUpperCase().split(',').map(x => x.trim()).filter(Boolean);
+      if (miembros.indexOf(yo) === -1) miembros.unshift(yo);
+      v.miembros = miembros.filter((x, i) => miembros.indexOf(x) === i).join(',');
+      v.admins = yo; v.creado_por = yo; v.creado_por_nombre = sesion.nombre_completo || yo;
+      if (!String(v.nombre || '').trim()) throw new Error('Escriba el nombre del grupo');
+      return;
+    }
+    if (p.op === 'update' || p.op === 'delete') {
+      leerTabla_('grupos_chat').filter(f => cumpleFiltros_(f, filtros)).forEach(g => {
+        const admins = String(g.admins || '').toUpperCase().split(',');
+        const miembros = String(g.miembros || '').toUpperCase().split(',');
+        const esAdmin = admins.indexOf(yo) !== -1 || esCoordinacion_(yo);
+        if (p.op === 'delete' && !esAdmin) throw new Error('Solo el administrador del grupo puede eliminarlo');
+        if (p.op === 'update' && !esAdmin) {
+          // un miembro solo puede salirse del grupo
+          const nuevos = String((p.valores || {}).miembros || '').toUpperCase().split(',');
+          const soloSale = miembros.filter(x => x !== yo).join(',') === nuevos.join(',') && Object.keys(p.valores || {}).length === 1;
+          if (!soloSale) throw new Error('Solo el administrador del grupo puede cambiarlo');
+        }
+      });
+      if (p.valores) { delete p.valores.creado_por; if (p.valores.miembros) p.valores.miembros = String(p.valores.miembros).toUpperCase(); }
+    }
+  }
   if (p.tabla === 'proyectos') {
     if (p.op === 'insert') {
       const v = p.valores || {};
@@ -294,9 +334,51 @@ function autorizarTabla_(p, sesion) {
   }
 }
 
+/** Grupos de mensajería en los que una persona puede leer y escribir. */
+function gruposChatPermitidos_(sesion) {
+  const yo = String(sesion.codigo_acceso || '').toUpperCase();
+  const sub = String(sesion.subcomite || '');
+  const fijos = {};
+  if (veTodo_(yo)) { fijos.COORDGENERAL = 1; fijos.ENLACE = 1; leerColumnas_('Subcomites', ['letra']).forEach(s => { fijos[s.letra] = 1; }); }
+  else if (yo.indexOf('ML-') === 0) fijos.ENLACE = 1;
+  else if (yo.indexOf('CS-') === 0) { fijos.COORDGENERAL = 1; if (sub) fijos[sub] = 1; }
+  else if (sub && sub !== 'GENERAL') fijos[sub] = 1;
+  leerTabla_('grupos_chat').forEach(g => { if (String(g.miembros || '').toUpperCase().split(',').indexOf(yo) !== -1) fijos['G-' + g.id] = 1; });
+  leerColumnas_('proyectos', ['id', 'equipo', 'creado_por', 'subcomite']).forEach(p => {
+    if (veTodo_(yo) || String(p.creado_por).toUpperCase() === yo || String(p.equipo || '').toUpperCase().split(',').indexOf(yo) !== -1 || (sub && String(p.subcomite) === sub)) fijos['PROY-' + p.id] = 1;
+  });
+  return fijos;
+}
+
+/** Correos de las personas de un grupo de mensajería (para invitarlas a la videollamada). */
+function correosDeGrupoChat_(grupo) {
+  const g = String(grupo || '');
+  const personas = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'subcomite', 'correo']).filter(p => p.correo);
+  const cod = p => String(p.codigo_acceso || '').toUpperCase();
+  let codigos = null;
+  if (g.indexOf('G-') === 0) {
+    const gr = leerTabla_('grupos_chat').find(x => 'G-' + x.id === g);
+    codigos = gr ? String(gr.miembros || '').toUpperCase().split(',') : [];
+  } else if (g.indexOf('PROY-') === 0) {
+    const pr = leerColumnas_('proyectos', ['id', 'equipo', 'creado_por']).find(x => 'PROY-' + x.id === g);
+    codigos = pr ? String(pr.equipo || '').toUpperCase().split(',').concat([String(pr.creado_por || '').toUpperCase()]) : [];
+  }
+  const lista = personas.filter(p => {
+    const c = cod(p);
+    if (codigos) return codigos.indexOf(c) !== -1 || /^CN-/.test(c);
+    if (veTodo_(c)) return true;
+    if (g === 'COORDGENERAL') return c.indexOf('CS-') === 0;
+    if (g === 'ENLACE') return c.indexOf('ML-') === 0;
+    return String(p.subcomite || '') === g;
+  }).map(p => normalizarCorreo_(p.correo));
+  return lista.filter((x, i) => x && lista.indexOf(x) === i);
+}
+
 /** Lo que cada persona puede ver de las tablas con acceso restringido. */
 function filtrarVisibles_(tabla, filas, sesion) {
   const yo = String(sesion.codigo_acceso || '').toUpperCase();
+  if (tabla === 'mensajes') { const ok = gruposChatPermitidos_(sesion); return filas.filter(f => ok[String(f.grupo || '')]); }
+  if (tabla === 'grupos_chat') return filas.filter(g => String(g.miembros || '').toUpperCase().split(',').indexOf(yo) !== -1);
   if (veTodo_(yo)) return filas;
   const misGrupos = [String(sesion.subcomite || '')];
   if (yo.indexOf('ML-') === 0) misGrupos.push('ML');
@@ -433,7 +515,7 @@ function recortarColumnas_(filas, columnas) {
 
 function consultar_(p, sesion) {
   let filas = leerTabla_(p.tabla).filter(f => cumpleFiltros_(f, p.filtros || []));
-  if (sesion && (p.tabla === 'bandeja' || p.tabla === 'proyectos')) filas = filtrarVisibles_(p.tabla, filas, sesion);
+  if (sesion && /^(bandeja|proyectos|mensajes|grupos_chat)$/.test(p.tabla)) filas = filtrarVisibles_(p.tabla, filas, sesion);
   if (p.tabla === TABLA_PERSONAS) filas = filas.map(f => Object.assign({}, f));
   const ordenes = p.orden || [];
   if (ordenes.length) {
@@ -665,7 +747,7 @@ function traducirUrls_(urls) {
 // ============================================================================
 
 function correosDeInvitados_(subcomite) {
-  const personas = leerTabla_(TABLA_PERSONAS).filter(p => p.nombre_completo && p.correo);
+  const personas = leerTabla_(TABLA_PERSONAS).filter(p => p.correo);
   const correos = personas.filter(p => {
     if (!subcomite) return true; // reunión general: toda la red
     const cod = String(p.codigo_acceso || '').toUpperCase();
@@ -715,7 +797,7 @@ function aplicarVideollamadaReunion_(fila, anterior, originales) {
 
   const cal = servicioCalendario_();
   const ev = cuerpoEvento_(fila);
-  if (invitar) ev.attendees = correosDeInvitados_(fila.subcomite).map(c => ({ email: c }));
+  ev.attendees = correosDeInvitados_(fila.subcomite).map(c => ({ email: c }));   // así entran sin esperar
 
   if (anterior && anterior.evento_id) {
     try {
@@ -742,7 +824,10 @@ function borrarEventoCalendario_(eventoId) {
 }
 
 /** Videollamada inmediata desde un grupo de Mensajería. */
-function crearVideollamadaInstantanea_(titulo, sesion) {
+function crearVideollamadaInstantanea_(titulo, sesion, grupo) {
+  if (grupo && !gruposChatPermitidos_(sesion)[String(grupo)]) throw new Error('No pertenece a este grupo');
+  const invitados = grupo ? correosDeGrupoChat_(grupo) : [];
+  if (sesion.correo && invitados.indexOf(normalizarCorreo_(sesion.correo)) === -1) invitados.push(normalizarCorreo_(sesion.correo));
   const cal = servicioCalendario_();
   const inicio = new Date();
   const fin = new Date(inicio.getTime() + 60 * 60 * 1000);
@@ -751,7 +836,10 @@ function crearVideollamadaInstantanea_(titulo, sesion) {
     description: 'Videollamada iniciada por ' + (sesion.nombre_completo || sesion.codigo_acceso) + ' desde la Plataforma CN-CPLP.',
     start: { dateTime: inicio.toISOString() },
     end: { dateTime: fin.toISOString() },
-    conferenceData: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } }
+    conferenceData: { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } },
+    // Las personas invitadas entran en Meet directamente (sin «esperando a que le admitan»)
+    // si abren la reunión con la cuenta de Google de su correo de la plataforma.
+    attendees: invitados.map(c => ({ email: c })), guestsCanModify: false, guestsCanInviteOthers: true
   };
   const creado = cal.Events.insert(ev, 'primary', { conferenceDataVersion: 1, sendUpdates: 'none' });
   if (!creado.hangoutLink) throw new Error('Google no devolvió enlace de Meet');
@@ -1295,11 +1383,13 @@ function plantillaCorreo_(titulo, cuerpoHtml) {
 }
 
 /** Envía un correo si queda cuota diaria (Gmail gratuito: unos 100 al día). */
-function enviarCorreo_(para, asunto, html, obligatorio) {
+function enviarCorreo_(para, asunto, html, obligatorio, adjuntos) {
   try {
     const restante = MailApp.getRemainingDailyQuota();
     if (restante < (obligatorio ? 1 : 15)) { console.warn('Sin cuota de correo para: ' + asunto); if (obligatorio) throw new Error('Se ha agotado el cupo diario de correos de Google. Inténtelo mañana.'); return false; }
-    MailApp.sendEmail({ to: para, subject: asunto, htmlBody: html, name: 'Plataforma CN-CPLP' });
+    const opciones = { to: para, subject: asunto, htmlBody: html, name: 'Plataforma CN-CPLP' };
+    if (adjuntos && adjuntos.length) opciones.attachments = adjuntos;
+    MailApp.sendEmail(opciones);
     return true;
   } catch (err) {
     if (obligatorio) throw err;
@@ -1354,9 +1444,30 @@ function importarCorreoCPLP() {
   return { nuevos: nuevos };
 }
 
-function bandejaRepartir_(id, asignado, plazo, notas, sesion) {
+function bandejaRepartir_(id, asignado, plazo, notas, sesion, ayuda) {
   if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación puede repartir');
   const grupos = (Array.isArray(asignado) ? asignado : String(asignado || '').split(',')).filter(Boolean);
+  if (ayuda) {
+    const fila = leerTabla_('bandeja').find(f => String(f.id) === String(id));
+    if (!fila) throw new Error('No encontrado');
+    const am = generarAyudaMemoria_(fila, grupos, plazo, ayuda, sesion);
+    const r = conBloqueo_(() => actualizar_('bandeja', { asignado_a: grupos.join(','), plazo: plazo || '', notas: notas || '', estado: 'repartido',
+      repartido_por: sesion.nombre_completo || sesion.codigo_acceso, repartido_el: new Date().toISOString(),
+      ayuda_memoria: JSON.stringify(ayuda), ayuda_url: am.url }, [['eq', 'id', id]], sesion)[0]);
+    const destinos = correosDeGrupos_(grupos);
+    if (destinos.length) {
+      let anexos = []; try { anexos = JSON.parse(fila.adjuntos || '[]'); } catch (e) {}
+      const elegidos = anexos.filter(a => !ayuda.anexos || ayuda.anexos.indexOf(a.url) !== -1);
+      enviarCorreo_(destinos.join(','), 'Ayuda Memoria — ' + fila.asunto,
+        plantillaCorreo_('Ayuda Memoria: asunto asignado a su subcomité',
+          '<p>La Coordinación de la Comisión Nacional le ha asignado el siguiente asunto de la CPLP:</p><p style="font-size:15px"><b>' + escaparHtmlServidor_(fila.asunto) + '</b></p>' +
+          (plazo ? '<p>Plazo de respuesta: <b>' + escaparHtmlServidor_(fechaCorta_(plazo)) + '</b></p>' : '') +
+          '<p>Adjuntamos la <b>Ayuda Memoria</b> con el resumen, lo que se solicita y las recomendaciones de lo que debe hacer. También está guardada en la carpeta de Documentos de su subcomité en la plataforma.</p>' +
+          (elegidos.length ? '<p>Anexos del expediente:</p><ul>' + elegidos.map(a => '<li><a href="' + a.url + '">' + escaparHtmlServidor_(a.nombre) + '</a></li>').join('') + '</ul>' : '')),
+        false, [am.blob]);
+    }
+    return r;
+  }
   const r = actualizar_('bandeja', { asignado_a: grupos.join(','), plazo: plazo || '', notas: notas || '', estado: 'repartido',
     repartido_por: sesion.nombre_completo || sesion.codigo_acceso, repartido_el: new Date().toISOString() }, [['eq', 'id', id]], sesion)[0];
   const destinos = correosDeGrupos_(grupos);
@@ -1425,9 +1536,38 @@ function sembrarPaises() {
   soloEditor_();
   PAISES_CPLP.forEach((p, i) => insertar_('paises', {
     codigo: p.codigo, orden: i + 1, nombre: p.nombre, nombre_pt: p.nombre_pt, bandera: p.bandera, capital: p.capital,
-    datos: JSON.stringify(p.datos), actualizado: '2026-12-16'
+    datos: JSON.stringify(ampliarDatosPais_(p.codigo, p.datos)), actualizado: '2026-12-16'
   }));
 }
+
+// Añade a los datos de un país el gobierno, las instituciones, la geografía, el mapa, etc.
+// Los textos que la coordinación ya haya editado (política, historia...) se conservan.
+function ampliarDatosPais_(codigo, datos) {
+  const a = PAISES_AMPLIACION[codigo]; if (!a) return datos;
+  const d = Object.assign({}, datos);
+  const ficha = Object.assign({}, d.ficha || {});
+  Object.keys(a.ficha || {}).forEach(k => { if (!ficha[k]) ficha[k] = a.ficha[k]; });
+  d.ficha = ficha;
+  ['geografia', 'relaciones', 'instituciones', 'gobierno', 'bbox', 'fuentes'].forEach(k => { d[k] = a[k]; });
+  return d;
+}
+
+// Mantenimiento: carga la información ampliada y los gobiernos actualizados (diciembre de 2026).
+function actualizarPaises() {
+  soloEditor_();
+  const filas = leerTabla_('paises');
+  if (!filas.length) { sembrarPaises(); Logger.log('Países sembrados con la información ampliada.'); return; }
+  let n = 0;
+  filas.forEach(f => {
+    let d = {}; try { d = JSON.parse(f.datos || '{}'); } catch (e) {}
+    actualizar_('paises', { datos: JSON.stringify(ampliarDatosPais_(f.codigo, d)), actualizado: '2026-12-16' }, [['eq', 'id', f.id]]);
+    n++;
+  });
+  Logger.log('✅ PAÍSES ACTUALIZADOS: ' + n);
+}
+
+const PAISES_AMPLIACION = {"AO": {"bbox": [11.6, -18.1, 24.1, -4.3], "ficha": {"Capital": "Luanda", "Organización territorial": "21 provincias (reforma de 2024)", "Fiesta nacional": "11 de noviembre (Día de la Independencia)", "Huso horario": "UTC+1", "Prefijo telefónico": "+244", "Dominio de internet": ".ao", "Organizaciones": "ONU, UA, SADC, CEEAC, OPEP (hasta 2024), CPLP, ZOPACAS"}, "geografia": "País del África austral occidental con 1 650 km de costa atlántica. Limita con la República del Congo y la RD del Congo al norte (incluido el enclave de Cabinda, separado del resto del territorio), Zambia al este y Namibia al sur. Combina una franja costera árida, una gran meseta central de 1 000 a 1 800 m de altitud y ríos de primer orden como el Kwanza, el Cunene y el Zambeze en su cabecera. Clima tropical con estación de lluvias de octubre a abril; el desierto de Namibe ocupa el suroeste.", "relaciones": "Socio cercano de Guinea Ecuatorial dentro de la CPLP y en el Golfo de Guinea: ambos son productores de petróleo, comparten espacio en la CEEAC y la Comisión del Golfo de Guinea, y cooperan en seguridad marítima y en el sector de hidrocarburos. Angola apoyó la adhesión de Guinea Ecuatorial a la CPLP en 2014 y la actual Secretaria Ejecutiva de la Comunidad es angoleña, lo que la convierte en un interlocutor clave en Lisboa.", "instituciones": [["Asamblea Nacional", "Parlamento unicameral de 220 diputados. Presidente: Adão de Almeida (desde noviembre de 2025)."], ["Tribunal Constitucional", "Garante de la Constitución de 2010 y juez de los procesos electorales."], ["Tribunal Supremo", "Máxima instancia de la jurisdicción común."], ["Procuraduría General de la República", "Fiscalía del Estado."], ["Banco Nacional de Angola (BNA)", "Banco central; emite el kwanza."], ["Comisión Nacional Electoral (CNE)", "Organiza las elecciones generales (próximas: 2027)."], ["Consejo de la República", "Órgano consultivo del Presidente."], ["Sonangol", "Empresa nacional de hidrocarburos."], ["Agencia Nacional de Petróleo, Gas y Biocombustibles (ANPG)", "Regulador y concesionario del sector petrolero."]], "fuentes": "Decretos presidenciales publicados en el Diário da República (lex.ao), Presidencia de la República de Angola, CIA World Leaders (mayo de 2026), prensa (Ver Angola, ANGOP).", "gobierno": {"nota": "Gobierno de João Lourenço — composición a abril de 2026 (últimos cambios: Casa Civil y Administración del Territorio en nov. 2025; Educación en feb. 2026; Casa Militar y Defensa en abr. 2026).", "miembros": [["Presidente de la República (Jefe de Estado y de Gobierno)", "João Manuel Gonçalves Lourenço"], ["Vicepresidenta de la República", "Esperança Maria Eduardo Francisco da Costa"], ["Ministro de Estado para la Coordinación Económica", "José de Lima Massano"], ["Ministro de Estado y Jefe de la Casa Civil del Presidente", "Dionísio Manuel da Fonseca"], ["Ministra de Estado para el Área Social", "Maria do Rosário Teixeira de Alva Sequeira Bragança"], ["Ministro de Estado y Jefe de la Casa Militar del Presidente", "João Ernesto dos Santos «Liberdade»"], ["Ministro de Defensa Nacional, Antiguos Combatientes y Veteranos de la Patria", "Lúcio Gonçalves Amaral"], ["Ministro del Interior", "Manuel Gomes da Conceição Homem"], ["Ministro de Relaciones Exteriores", "Téte António"], ["Ministro de la Administración del Territorio", "Daniel Félix Neto"], ["Ministro de Justicia y Derechos Humanos", "Marcy Cláudio Lopes"], ["Ministra de Finanzas", "Vera Esperança dos Santos Daves de Sousa"], ["Ministro de Economía y Planificación", "Victor Hugo Guilherme"], ["Ministra de Administración Pública, Trabajo y Seguridad Social", "Teresa Rodrigues Dias"], ["Ministro de Agricultura y Bosques", "Isaac Francisco Maria dos Anjos"], ["Ministra de Pesca y Recursos Marinos", "Carmen do Sacramento Neto"], ["Ministro de Industria y Comercio", "Rui Miguêns de Oliveira"], ["Ministro de Recursos Minerales, Petróleo y Gas", "Diamantino Pedro Azevedo"], ["Ministro de Energía y Aguas", "João Baptista Borges"], ["Ministro de Transportes", "Ricardo Daniel Sandão Queirós Viegas de Abreu"], ["Ministro de Obras Públicas, Urbanismo y Vivienda", "Carlos Alberto Gregório dos Santos"], ["Ministro de Telecomunicaciones, Tecnologías de la Información y Comunicación Social", "Mário Augusto da Silva Oliveira"], ["Ministro de Enseñanza Superior, Ciencia, Tecnología e Innovación", "Albano Vicente Lopes Ferreira"], ["Ministra de Educación", "Erika Linete Batalha de Carvalho Aires"], ["Ministra de Salud", "Sílvia Paula Valentim Lutucuta"], ["Ministra de Acción Social, Familia y Promoción de la Mujer", "Ana Paula da Silva do Sacramento Neto"], ["Ministra de Ambiente", "Ana Paula Chantre Luna de Carvalho Pereira"], ["Ministro de Cultura", "Filipe Silvino de Pina Zau"], ["Ministro de Turismo", "Márcio de Jesus Lopes Daniel"], ["Ministro de Juventud y Deportes", "Rui Luís Falcão Pinto de Andrade"]]}}, "BR": {"bbox": [-74.0, -33.8, -34.7, 5.3], "ficha": {"Capital": "Brasilia", "Organización territorial": "26 estados y el Distrito Federal", "Fiesta nacional": "7 de septiembre (Día de la Independencia)", "Husos horarios": "UTC−2 a UTC−5 (Brasilia: UTC−3)", "Prefijo telefónico": "+55", "Dominio de internet": ".br", "Organizaciones": "ONU, G20, BRICS, Mercosur, OEA, CPLP, ZOPACAS"}, "geografia": "Quinto país más extenso del mundo: ocupa casi la mitad de América del Sur y limita con todos los países sudamericanos salvo Chile y Ecuador. Alberga la mayor parte de la selva amazónica y de la cuenca del Amazonas, además del Pantanal, el Cerrado y la Mata Atlántica. Tiene 7 400 km de costa atlántica y una gran diversidad climática, de ecuatorial a subtropical.", "relaciones": "Brasil es el país más poblado de la CPLP y un socio con creciente presencia en África. Comparte con Guinea Ecuatorial la orilla atlántica sur y la pertenencia a la ZOPACAS. La cooperación bilateral abarca formación, agricultura, salud y el sector energético; la Agência Brasileira de Cooperação (ABC) es la puerta de entrada para proyectos técnicos. Brasil aspira a la presidencia de turno de la CPLP para 2027-2029.", "instituciones": [["Congreso Nacional", "Parlamento bicameral: Cámara de los Diputados (513 escaños; presidente Hugo Motta desde febrero de 2025) y Senado Federal (81 escaños; presidente Davi Alcolumbre desde febrero de 2025)."], ["Supremo Tribunal Federal (STF)", "Corte constitucional y suprema, de 11 magistrados."], ["Tribunal Superior Electoral (TSE)", "Organiza y supervisa las elecciones."], ["Banco Central do Brasil", "Banco central autónomo. Presidente: Gabriel Galípolo (desde enero de 2025)."], ["Ministério das Relações Exteriores (Itamaraty)", "Diplomacia brasileña."], ["Agência Brasileira de Cooperação (ABC)", "Coordina la cooperación técnica Sur-Sur, incluida la dirigida a los PALOP."], ["Petrobras", "Empresa estatal de petróleo."], ["BNDES", "Banco Nacional de Desarrollo Económico y Social."]], "fuentes": "Planalto y portales ministeriales (gov.br), CIA World Leaders (mayo de 2026), prensa. El nuevo mandato de Lula comienza el 1 de enero de 2027 y puede traer cambios de gabinete.", "gobierno": {"nota": "Gobierno de Lula da Silva — composición a mayo de 2026, tras la salida de los ministros que se presentaron a las elecciones de octubre. Puede cambiar con el nuevo mandato que empieza el 1 de enero de 2027.", "miembros": [["Presidente de la República (Jefe de Estado y de Gobierno)", "Luiz Inácio Lula da Silva"], ["Vicepresidente de la República", "Geraldo Alckmin"], ["Ministra Jefa de la Casa Civil", "Miriam Belchior"], ["Ministro Secretario General de la Presidencia", "Guilherme Boulos"], ["Ministro del Gabinete de Seguridad Institucional", "Marcos Antonio Amaro dos Santos"], ["Ministro de Relaciones Exteriores", "Mauro Vieira"], ["Ministro de Hacienda", "Dario Durigan"], ["Ministro de Planificación y Presupuesto", "Bruno Moretti"], ["Ministra de Gestión e Innovación en los Servicios Públicos", "Esther Dweck"], ["Ministro de Defensa", "José Múcio Monteiro"], ["Ministro de Justicia y Seguridad Pública", "Wellington César Lima e Silva"], ["Ministro de Desarrollo, Industria, Comercio y Servicios", "Márcio Elias Rosa"], ["Ministro de Agricultura y Ganadería", "André de Paula"], ["Ministra de Desarrollo Agrario y Agricultura Familiar", "Fernanda Machiaveli"], ["Ministro de Minas y Energía", "Alexandre Silveira"], ["Ministro de Medio Ambiente y Cambio Climático", "João Paulo Capobianco"], ["Ministro de Educación", "Leonardo Barchini"], ["Ministro de Salud", "Alexandre Padilha"], ["Ministra de Ciencia, Tecnología e Innovación", "Luciana Santos"], ["Ministro de Desarrollo y Asistencia Social, Familia y Combate al Hambre", "Wellington Dias"], ["Ministro de Trabajo y Empleo", "Luiz Marinho"], ["Ministro de Previsión Social", "Wolney Queiroz"], ["Ministro de Integración y Desarrollo Regional", "Waldez Góes"], ["Ministro de las Ciudades", "Vladimir Lima"], ["Ministro de Transportes", "George Santoro"], ["Ministro de Puertos y Aeropuertos", "Tomé Barros Monteiro da Franca"], ["Ministro de Comunicaciones", "Frederico Siqueira"], ["Ministra de Cultura", "Margareth Menezes"], ["Ministro de Turismo", "Gustavo Feliciano"], ["Ministro del Deporte", "Paulo Henrique Cordeiro Perna"], ["Ministra de Derechos Humanos y Ciudadanía", "Janine Mello dos Santos"], ["Ministra de Igualdad Racial", "Raquel Barros"], ["Ministra de las Mujeres", "Márcia Lopes"], ["Ministro de los Pueblos Indígenas", "Eloy Terena"], ["Ministro de la Contraloría General de la Unión", "Vinícius Marques de Carvalho"], ["Abogado General de la Unión", "Jorge Messias"]]}}, "CV": {"bbox": [-25.5, 14.7, -22.5, 17.3], "ficha": {"Capital": "Praia (isla de Santiago)", "Organización territorial": "22 municipios en 10 islas (9 habitadas)", "Fiesta nacional": "5 de julio (Día de la Independencia)", "Huso horario": "UTC−1", "Prefijo telefónico": "+238", "Dominio de internet": ".cv", "Organizaciones": "ONU, UA, CEDEAO, CPLP, ZOPACAS"}, "geografia": "Archipiélago volcánico del Atlántico, a unos 570 km de la costa de Senegal, formado por las islas de Barlavento (Santo Antão, São Vicente, Santa Luzia, São Nicolau, Sal, Boa Vista) y Sotavento (Maio, Santiago, Fogo, Brava). Clima saheliano, seco y con lluvias escasas e irregulares; el volcán de Fogo (2 829 m) es su punto más alto.", "relaciones": "Cabo Verde es una referencia de buena gobernanza en la CPLP y un socio con experiencia en turismo, economía azul y transición energética, áreas de interés para la diversificación de Guinea Ecuatorial. Ambos países forman parte de la ZOPACAS y cooperan en los foros lusófonos. El nuevo Gobierno del PAICV (2026) ha reforzado su agenda africana.", "instituciones": [["Asamblea Nacional", "Parlamento unicameral de 72 diputados; mayoría absoluta del PAICV (37) desde las elecciones de mayo de 2026."], ["Tribunal Constitucional", "Control de constitucionalidad y contencioso electoral."], ["Supremo Tribunal de Justicia", "Máxima instancia judicial."], ["Banco de Cabo Verde", "Banco central; mantiene la paridad fija del escudo con el euro."], ["Comisión Nacional de Elecciones (CNE)", "Supervisa los procesos electorales."], ["Procuraduría General de la República", "Fiscalía del Estado."], ["Defensor del Pueblo (Provedor de Justiça)", "Defensa de los derechos de los ciudadanos."]], "fuentes": "Gobierno de Cabo Verde (governo.cv), toma de posesión del 19 de junio de 2026, prensa (Inforpress, RTC). El Presidente fue reelegido en noviembre de 2026.", "gobierno": {"nota": "Gobierno de la XI Legislatura (PAICV), en funciones desde el 19 de junio de 2026: 15 ministros y 3 secretarios de Estado.", "miembros": [["Presidente de la República", "José Maria Pereira Neves"], ["Primer Ministro y Ministro de Finanzas", "Francisco Avelino Vieira de Carvalho"], ["Ministro de Justicia, Presidencia del Consejo de Ministros, Asuntos Parlamentarios y Comunicación Social", "Clóvis Isildo Barbosa da Lomba da Silva"], ["Ministro de Administración Interna", "Carlos Sena Teixeira"], ["Ministro de Negocios Extranjeros, Comunidades y Defensa Nacional", "Manuel Augusto Lima Amante da Rosa"], ["Ministro de Infraestructuras, Vivienda y Ordenamiento del Territorio", "Carlos Alberto dos Santos Tavares"], ["Ministro de Transportes y del Mar", "João do Carmo Brito Soares"], ["Ministra de Familia, Inclusión, Desarrollo Social y Trabajo", "Adelsia de Jesus Mendes Almeida"], ["Ministro de Economía, Comercio, Industria y Transición Digital", "António Manuel da Graça Baptista"], ["Ministro de Salud", "Lúcio Miranda Fernandes"], ["Ministro de Educación, Formación Profesional, Enseñanza Superior, Ciencia e Innovación", "Arnaldo Jorge Mendes de Brito"], ["Ministra de Agricultura, Desarrollo Rural y Pesca", "Eveline Nair Monteiro Ramos"], ["Ministro de Cultura, Industrias Creativas, Juventud y Deportes", "António Augusto Sequeira Duarte"], ["Ministro de Reforma del Estado, Poder Local y Descentralización", "José Casemiro Barbosa Gomes de Pina"], ["Ministro de Ambiente, Acción Climática y Energía", "Carlos Alberto Ramos Varela"], ["Ministro de Coordinación de Proyectos Especiales y Acceso a Fondos", "José Carlos Moniz Varela"], ["Secretaria de Estado de Finanzas", "Maria José Pereira Lopes"], ["Secretario de Estado de Salud", "Artur Jorge da Conceição Tavares da Veiga"], ["Secretario de Estado de Turismo", "José Manuel Gomes Pimenta Lima"]]}}, "GW": {"bbox": [-16.8, 10.8, -13.6, 12.7], "ficha": {"Capital": "Bisáu", "Organización territorial": "8 regiones y el Sector Autónomo de Bisáu", "Fiesta nacional": "24 de septiembre (Día de la Independencia)", "Huso horario": "UTC+0", "Prefijo telefónico": "+245", "Dominio de internet": ".gw", "Organizaciones": "ONU, UA (suspendida), CEDEAO (suspendida), UEMOA, CPLP, ZOPACAS"}, "geografia": "Pequeño país de África occidental entre Senegal y Guinea, con una costa muy recortada de estuarios, manglares y rías, y el archipiélago de los Bijagós (88 islas). Terreno llano y bajo, con clima tropical húmedo y estación de lluvias de junio a octubre.", "relaciones": "Miembro fundador de la CPLP. Tras la interrupción del orden constitucional en noviembre de 2025, la presidencia de turno de la Comunidad pasó a Timor Oriental. Guinea Ecuatorial mantiene relaciones con Bisáu dentro de los foros lusófonos y africanos, y la situación de la transición es un tema recurrente en las reuniones de la CPLP.", "instituciones": [["Consejo Nacional de Transición / Alto Mando Militar", "Órganos que dirigen la transición iniciada en noviembre de 2025."], ["Asamblea Nacional Popular", "Parlamento unicameral de 102 diputados; su funcionamiento quedó afectado por la transición."], ["Supremo Tribunal de Justicia", "Máxima instancia judicial y juez constitucional."], ["Comisión Nacional de Elecciones (CNE)", "Organiza los procesos electorales (elecciones generales aplazadas a 2028)."], ["BCEAO — Agencia Nacional", "Banco central común de la UEMOA (franco CFA)."], ["Procuraduría General de la República", "Fiscalía del Estado."]], "fuentes": "CIA World Leaders (junio de 2026), comunicados de la Presidencia de Transición, prensa (Lusa, RFI). La composición del Gobierno cambia con frecuencia.", "gobierno": {"nota": "Gobierno de transición tras el golpe militar de noviembre de 2025 — composición a octubre de 2026 (reajuste de mayo de 2026; cambios en Interior y Pesca el 6 de octubre de 2026). La Unión Africana y la CEDEAO mantienen suspendido al país.", "miembros": [["Presidente de Transición y Jefe del Alto Mando Militar", "General Horta Inta-A Na Man"], ["Primer Ministro", "Ilídio Vieira Té"], ["Ministro de la Presidencia del Consejo de Ministros y de Asuntos Parlamentarios", "Usna António Quadé"], ["Ministra de Negocios Extranjeros, Cooperación Internacional y Comunidades", "Fatumata Jau"], ["Ministro del Interior y Orden Público", "António Suca Ntchama"], ["Ministro de Defensa Nacional", "Stive Lassana Manssaly"], ["Ministro de Justicia y Derechos Humanos", "João Bernardo Vieira"], ["Ministro de Economía, Planificación e Integración Regional", "Mamadu Mudjetaba Djaló"], ["Ministro de Salud Pública", "Comodoro Quinhin Nantote"], ["Ministro de Educación Nacional, Enseñanza Superior e Investigación Científica", "Barros Bacar Banjai"], ["Ministro de Obras Públicas, Vivienda y Urbanismo", "José Carlos Esteves"], ["Ministro de Recursos Naturales", "Celedónio Plácido Vieira"], ["Ministro de Energía", "Mário Muzante da Silva Loureiro"], ["Ministro de Transportes, Telecomunicaciones y Economía Digital", "Florentino Mendes Pereira"], ["Ministro de Comercio e Industria", "Jaimentino Có"], ["Ministro de Agricultura y Desarrollo Rural", "Amadu Uri Guissé"], ["Ministro de Pesca y Economía Marítima", "Fidelis Forbs"], ["Ministro de Ambiente y Acción Climática", "Carlos Pinto Pereira"], ["Ministra de Administración Pública, Trabajo y Seguridad Social", "Assucénia Nesbi Emília Seide Donate de Barros"], ["Ministro de Administración Territorial y Poder Local", "Carlos Nelson Sano"], ["Ministro de Comunicación Social", "Abduramane Turé"], ["Ministra de la Mujer, Familia y Solidaridad Social", "Khady Florence Dabo Correia"], ["Ministra de Turismo y Artesanía", "Catarina Raquel Mendonça Taborda"], ["Ministra de Cultura, Juventud y Deportes", "Juelma Cubala"]]}}, "GQ": {"bbox": [5.4, -1.6, 11.4, 3.9], "ficha": {"Capital": "Malabo (en traslado a Ciudad de la Paz)", "Organización territorial": "8 provincias: Annobón, Bioko Norte, Bioko Sur, Centro Sur, Djibloho, Kié-Ntem, Litoral y Wele-Nzas", "Fiesta nacional": "12 de octubre (Día de la Independencia)", "Huso horario": "UTC+1", "Prefijo telefónico": "+240", "Dominio de internet": ".gq", "Organizaciones": "ONU, UA, CEMAC, CEEAC, OPEP, Foro de Países Exportadores de Gas, CPLP, ZOPACAS, OIF"}, "geografia": "Formado por la Región Continental (Río Muni), entre Camerún y Gabón, y la Región Insular: Bioko, en el Golfo de Guinea, con el pico Basilé (3 011 m); Annobón, al sur de Santo Tomé; y los islotes de Corisco y Elobey. Clima ecuatorial húmedo, con selva tropical densa en el continente y una amplia zona económica exclusiva marítima.", "relaciones": "Miembro de pleno derecho de la CPLP desde la Cumbre de Dili de 2014. La Oficina de la Lusofonía del MAECID y la Comisión Nacional de la CPLP coordinan la participación del país, la enseñanza del portugués y la cooperación con los Estados miembros, en el marco de la Agenda Guinea Ecuatorial 2035.", "instituciones": [["Presidencia de la República", "Jefatura del Estado: Obiang Nguema Mbasogo."], ["Vicepresidencia de la República", "Encargada de la Defensa Nacional y la Seguridad del Estado."], ["Parlamento", "Bicameral: Cámara de los Diputados (100 escaños) y Senado."], ["Tribunal Constitucional", "Control de constitucionalidad."], ["Corte Suprema de Justicia", "Máxima instancia judicial."], ["Tribunal de Cuentas", "Control externo de las cuentas públicas."], ["Consejo de la República", "Órgano consultivo del Jefe de Estado."], ["Defensor del Pueblo", "Defensa de los derechos de los ciudadanos."], ["Junta Electoral Nacional", "Organiza los procesos electorales."], ["BEAC — Dirección Nacional", "Banco central común de la CEMAC (franco CFA)."], ["GEPetrol y Sonagas", "Empresas nacionales de petróleo y gas."]], "fuentes": "Decreto n.º 60/2026, de 23 de junio, publicado en guineaecuatorialpress.com (portal oficial del Gobierno).", "gobierno": {"nota": "Gobierno nombrado por el Decreto n.º 60/2026, de 23 de junio de 2026 (58 miembros: Viceprimer Ministro, 10 Ministros de Estado, 12 Ministros, 15 Ministros Delegados y 20 Viceministros).", "miembros": [["Presidente de la República, Jefe de Estado", "Obiang Nguema Mbasogo"], ["Vicepresidente de la República", "Teodoro Nguema Obiang Mangue"], ["Primer Ministro del Gobierno, encargado de la Coordinación Administrativa", "Manuel Osa Nsue Nsua"], ["Viceprimer Ministro, encargado de la Función Pública, Reforma Administrativa y Seguridad Social", "Cándido Muatetema Baita"], ["Ministro de Estado de la Presidencia del Gobierno, encargado de Relaciones con el Parlamento y Asuntos Jurídicos", "Sergio Esono Abeso Tomo"], ["Ministro de Estado de Seguridad Nacional", "Nicolás Obama Nchama"], ["Ministro de Estado de Asuntos Exteriores, Cooperación Internacional y Diáspora", "Simeón Oyono Esono Angue"], ["Ministro de Estado de Defensa Nacional", "Victoriano Nsue Okomo"], ["Ministro de Estado de Educación, Ciencia, Juventud y Deportes", "Clemente Engonga Nguema Onguene"], ["Ministro de Estado de Obras Públicas, Ordenación del Territorio y Vivienda", "Clemente Ferreiro Villarino"], ["Ministro de Estado de Hacienda, Presupuestos y Planificación Nacional", "Iván Bacale Ebe Molina"], ["Ministro de Estado de Hidrocarburos, Minas y Electricidad", "Antonio Oburu Ondo"], ["Ministro de Estado de Transportes, Telecomunicaciones y Aviación Civil", "Honorato Evita Oma"], ["Ministro de Estado de Trabajo y Formación Ocupacional", "Alfredo Mitogo Mitogo Ada"], ["Ministro de la Presidencia de la República, encargado del Gabinete Civil", "Ramón Nka Elá Nchama"], ["Ministro de la Presidencia de la República, encargado de la Seguridad Exterior", "Juan Antonio Bibang Nchuchuma"], ["Ministro Secretario General de la Presidencia del Gobierno", "Job Obiang Esono Mba Nguane"], ["Ministra de Integración Regional", "Rosario Mbasogo Kung"], ["Ministro del Interior y Administración Territorial", "Victoriano Engonga Ondo Nkea"], ["Ministro de Justicia, Culto y Derechos Humanos", "Simón Ngomo Mibuy"], ["Ministro de Información, Prensa, Cultura y Turismo", "Juan José Ekuna Esono Mangue"], ["Ministro de Economía, Comercio, Industria y Promoción de Inversiones", "Jerónimo Carlos Osa Osa Nzang"], ["Ministro de Agricultura, Ganadería y Bosques", "Benjamín Bielo Mitogo"], ["Ministro de Medio Ambiente y Economía Azul", "Fidel Esono Mba Eyono"], ["Ministro de Sanidad e Infraestructuras Sanitarias", "Mitoha Ondo Ayecaba"], ["Ministra de Igualdad de Género y Asuntos Sociales", "Consuelo Nguema Oyana"], ["Ministro Delegado de la Presidencia, encargado de Protocolo y Traducciones", "Armando Dougan Champion"], ["Ministro Delegado de Seguridad Nacional", "Heriberto Meko Mbengono"], ["Ministro Delegado de Asuntos Exteriores, Cooperación Internacional y Diáspora", "Marcos Mba Ondó"], ["Ministro Delegado del Interior y Administración Territorial", "Fidel Nsue Michá"], ["Ministro Delegado de Defensa Nacional", "Cándido Nkogo Nguema Nchama"], ["Ministra Delegada de Hacienda, Presupuestos y Planificación Nacional", "Milagrosa Obono Angüe"], ["Ministro Delegado de Hidrocarburos, Minas y Electricidad, encargado del Contenido Nacional", "Domingo Mba Esono"], ["Ministro Delegado de Agricultura, Ganadería y Bosques", "Diosdado Obiang Mbomio"], ["Ministro Delegado de Obras Públicas, Ordenación del Territorio y Vivienda", "Justino Nchama Ondo"], ["Ministro Delegado de Transportes, Telecomunicaciones y Aviación Civil", "Norberto Bartolomé Monsuy Mañe Andeme"], ["Ministro Delegado de Educación, encargado de Infraestructuras Educativas y Deportivas", "Constantino Obiang Esono Nguanduan"], ["Ministro Delegado de Educación, encargado de Juventud y Deportes", "Andrés Ikuga Fernández"], ["Ministro Delegado de Sanidad e Infraestructuras Sanitarias", "Antonio Martín Elo Elo"], ["Ministro Delegado de Trabajo y Formación Ocupacional", "Manuel Cristóbal Morgades Ichaka"], ["Ministro Delegado de Función Pública, Reforma Administrativa y Seguridad Social", "Lucas Nguema Mbulito"], ["Viceministra de la Presidencia, encargada de Misiones", "María Jesús Evuna Andeme"], ["Viceministro del Gabinete Civil", "Salvador Ndong Nsue"], ["Viceministro de la Presidencia, encargado de Auditorías", "Juan Abaha Elo"], ["Viceministro de Seguridad Exterior", "Carmelo Ovono Obiang"], ["Viceministra de Asuntos Exteriores, encargada de Asuntos Económicos y Patrimonio de las Misiones Diplomáticas", "María Ángeles Miaga Bibang"], ["Viceministro de Defensa Nacional, encargado de Planificación y Desarrollo Militar", "Alfredo Abeso Ngomo Onguene"], ["Viceministra de Justicia, Culto y Derechos Humanos", "Rimme Bosio Riocalo"], ["Viceministro de Información, Prensa y Cultura", "Leoncio Brigol Piño"], ["Viceministro de Hacienda, encargado de Administración Territorial", "José Domingo Bacale Ayetebe"], ["Viceministra encargada del Tesoro y Patrimonio del Estado", "Pilar Abogo Nguema"], ["Viceministro de Economía, encargado de Industria y Desarrollo Empresarial", "Avelino Mocache Mehenga"], ["Viceministro encargado de Electricidad", "César Augusto Hinestrosa Gómez"], ["Viceministro encargado de Obras Públicas y Vivienda", "Tomás Esono Ndong Ayang"], ["Viceministro de Medio Ambiente, Economía Azul y Recursos Hídricos", "Juan Nko Mbula"], ["Viceministro de Transportes, Telecomunicaciones y Aviación Civil", "Alberto Nguema Obiang Lima"], ["Viceministro de Educación, Ciencia y Enseñanza Profesional", "Vicente Nsue Nguema"], ["Viceministro de Sanidad, encargado de Atención Integral y Bienestar Social", "Eduardo Oroby Lajay"], ["Viceministro de Trabajo, encargado de Inserción Laboral y Emprendimiento", "Antonio Nguema Mba Eyang"], ["Viceministra de Igualdad de Género y Asuntos Sociales", "María del Pilar Madja Nvono Nsa"], ["Viceministro de Función Pública, Reforma Administrativa y Seguridad Social", "Pedro Nguema Ndong"]]}}, "MZ": {"bbox": [30.2, -26.9, 40.9, -10.4], "ficha": {"Capital": "Maputo", "Organización territorial": "10 provincias y la ciudad de Maputo", "Fiesta nacional": "25 de junio (Día de la Independencia)", "Huso horario": "UTC+2", "Prefijo telefónico": "+258", "Dominio de internet": ".mz", "Organizaciones": "ONU, UA, SADC, Commonwealth, CPLP, ZOPACAS"}, "geografia": "País del sudeste de África con casi 2 500 km de costa en el océano Índico, frente a Madagascar. Limita con Tanzania, Malaui, Zambia, Zimbabue, Sudáfrica y Esuatini. Lo atraviesan grandes ríos como el Zambeze y el Limpopo; el lago de Cahora Bassa alimenta una de las mayores presas de África. Clima tropical, expuesto a ciclones.", "relaciones": "Socio de Guinea Ecuatorial como gran productor emergente de gas natural (cuenca del Rovuma), con experiencias útiles en gestión de recursos y contenido local. Ambos coinciden en la CPLP, la ZOPACAS y la Unión Africana.", "instituciones": [["Asamblea de la República", "Parlamento unicameral de 250 diputados, con mayoría del FRELIMO."], ["Consejo Constitucional", "Control de constitucionalidad y validación de las elecciones."], ["Tribunal Supremo", "Máxima instancia judicial."], ["Procuraduría General de la República", "Fiscalía del Estado."], ["Banco de Moçambique", "Banco central; gobernador Felisberto Navalha (desde septiembre de 2026)."], ["Comisión Nacional de Elecciones (CNE) y STAE", "Organización de los procesos electorales."], ["Instituto Nacional de Petróleo (INP) y ENH", "Regulador y empresa nacional de hidrocarburos."]], "fuentes": "Portal del Gobierno de Mozambique, Presidencia de la República, CIA World Leaders, prensa (AIM, Club of Mozambique).", "gobierno": {"nota": "Gobierno de Daniel Chapo — composición a octubre de 2026 (cambio en Educación y Cultura el 14 de octubre de 2026).", "miembros": [["Presidente de la República (Jefe de Estado y de Gobierno)", "Daniel Francisco Chapo"], ["Primera Ministra", "Maria Benvinda Delfina Levi"], ["Ministro en la Presidencia para los Asuntos de la Casa Civil", "Ricardo Sengo"], ["Ministra de Negocios Extranjeros y Cooperación", "Maria Manuela dos Santos Lucas"], ["Ministro de Defensa Nacional", "Cristóvão Artur Chume"], ["Ministro del Interior", "Paulo Chachine"], ["Ministra de Finanzas", "Carla Alexandra Louveira"], ["Ministro de Economía", "Basílio Zefanias Muhate"], ["Ministro de Planificación y Desarrollo", "Salim Valá"], ["Ministro de Administración Estatal y Función Pública", "Inocêncio Impissa"], ["Ministro de Justicia y Asuntos Constitucionales y Religiosos", "Mateus da Cecília Finiasse Saize"], ["Ministro de Agricultura, Ambiente y Pesca", "Roberto Mito Albino"], ["Ministro de Recursos Minerales y Energía", "Estêvão Rafael Pale"], ["Ministro de Obras Públicas, Vivienda y Recursos Hídricos", "Fernando Rafael"], ["Ministro de Transportes y Logística", "João Jorge Matlombe"], ["Ministro de Comunicaciones y Transformación Digital", "Américo Muchanga"], ["Ministro de Salud", "Ussene Hilário Isse"], ["Ministro de Educación y Cultura", "Édson da Graça Francisco Macuácua"], ["Ministra de Trabajo, Género y Acción Social", "Ivete Ferrão Alane"], ["Ministra de los Combatientes", "Nyeleti Brooke Mondlane"], ["Ministro de Juventud y Deportes", "Caifadine Paulo Manasse"]]}}, "PT": {"bbox": [-9.6, 36.9, -6.1, 42.2], "ficha": {"Capital": "Lisboa", "Organización territorial": "18 distritos en el continente y las regiones autónomas de Azores y Madeira", "Huso horario": "UTC+0 (Azores: UTC−1)", "Prefijo telefónico": "+351", "Dominio de internet": ".pt", "Organizaciones": "ONU, UE, OTAN, OCDE, Consejo de Europa, CPLP"}, "geografia": "Extremo occidental de la península ibérica, con 1 800 km de costa atlántica y frontera terrestre solo con España. Montañoso al norte del Tajo y de llanuras al sur (Alentejo, Algarve). Incluye los archipiélagos atlánticos de Azores y Madeira. Clima mediterráneo con influencia atlántica.", "relaciones": "Sede del Secretariado Ejecutivo de la CPLP en Lisboa y país anfitrión de la Misión de Guinea Ecuatorial ante la Comunidad. Portugal es un socio destacado en la enseñanza del portugués (Instituto Camões), la formación de cuadros y la cooperación técnica, y es la puerta de entrada de la CPLP hacia la Unión Europea.", "instituciones": [["Asamblea de la República", "Parlamento unicameral de 230 diputados. Presidente: José Pedro Aguiar-Branco."], ["Tribunal Constitucional", "Control de constitucionalidad."], ["Supremo Tribunal de Justicia", "Máxima instancia de la jurisdicción común."], ["Banco de Portugal", "Banco central, integrado en el Eurosistema."], ["Camões — Instituto da Cooperação e da Língua", "Promoción de la lengua portuguesa y cooperación al desarrollo."], ["Comisión Nacional de Elecciones (CNE)", "Supervisión electoral."], ["Consejo de Estado", "Órgano consultivo del Presidente de la República."]], "fuentes": "Portal del Gobierno de Portugal (portugal.gov.pt), Presidencia de la República, prensa (Lusa, RTP).", "gobierno": {"nota": "XXV Gobierno Constitucional (PSD/CDS-PP), en funciones desde el 5 de junio de 2025; único cambio: Administración Interna en febrero de 2026.", "miembros": [["Presidente de la República", "António José Seguro (desde el 9 de marzo de 2026)"], ["Primer Ministro", "Luís Montenegro"], ["Ministro de Estado y de Negocios Extranjeros", "Paulo Rangel"], ["Ministro de Estado y de Finanzas", "Joaquim Miranda Sarmento"], ["Ministro de la Presidencia", "António Leitão Amaro"], ["Ministro de Economía y Cohesión Territorial", "Manuel Castro Almeida"], ["Ministro Adjunto y de la Reforma del Estado", "Gonçalo Saraiva Matias"], ["Ministro de Asuntos Parlamentarios", "Carlos Abreu Amorim"], ["Ministro de Defensa Nacional", "Nuno Melo"], ["Ministro de Infraestructuras y Vivienda", "Miguel Pinto Luz"], ["Ministra de Justicia", "Rita Alarcão Júdice"], ["Ministro de Administración Interna", "Luís Neves (desde el 23 de febrero de 2026)"], ["Ministro de Educación, Ciencia e Innovación", "Fernando Alexandre"], ["Ministra de Salud", "Ana Paula Martins"], ["Ministra de Trabajo, Solidaridad y Seguridad Social", "Maria do Rosário Palma Ramalho"], ["Ministra de Ambiente y Energía", "Maria da Graça Carvalho"], ["Ministra de Cultura, Juventud y Deporte", "Margarida Balseiro Lopes"], ["Ministro de Agricultura y Mar", "José Manuel Fernandes"]]}}, "ST": {"bbox": [6.4, -0.1, 7.5, 1.75], "ficha": {"Capital": "Santo Tomé", "Organización territorial": "6 distritos y la Región Autónoma de Príncipe", "Fiesta nacional": "12 de julio (Día de la Independencia)", "Huso horario": "UTC+0", "Prefijo telefónico": "+239", "Dominio de internet": ".st", "Organizaciones": "ONU, UA, CEEAC, CPLP, ZOPACAS, OIF"}, "geografia": "Segundo país más pequeño de África: dos islas volcánicas en el Golfo de Guinea, sobre la línea del ecuador, al sur de Bioko y al norte de Annobón. Relieve montañoso y boscoso (pico de Santo Tomé, 2 024 m) y clima ecuatorial húmedo.", "relaciones": "Vecino marítimo directo de Guinea Ecuatorial, con fronteras marítimas delimitadas entre ambos. Comparten espacio en el Golfo de Guinea, la CEEAC y la CPLP, y tienen vínculos históricos y humanos estrechos, en especial con Annobón. Cooperan en transporte, seguridad marítima y energía.", "instituciones": [["Asamblea Nacional", "Parlamento unicameral de 55 diputados. Tras las elecciones de septiembre de 2026: MLSTP-PSD 24 escaños y ADI 23, sin mayoría absoluta."], ["Tribunal Constitucional", "Control de constitucionalidad y contencioso electoral."], ["Supremo Tribunal de Justicia", "Máxima instancia judicial."], ["Banco Central de Santo Tomé y Príncipe", "Emite la dobra, ligada al euro."], ["Comisión Electoral Nacional (CEN)", "Organiza los procesos electorales."], ["Gobierno Regional de Príncipe", "Autonomía regional de la isla de Príncipe."], ["Agencia Nacional del Petróleo (ANP-STP)", "Regulador del sector petrolero."]], "fuentes": "CIA World Leaders (noviembre de 2026), Presidencia de la República, prensa (Téla Nón, STP-Press). El nuevo Gobierno podía estar todavía completándose.", "gobierno": {"nota": "Gobierno de Américo Ramos tras las legislativas de septiembre de 2026 — composición a noviembre de 2026.", "miembros": [["Presidente de la República", "Carlos Manuel Vila Nova"], ["Primer Ministro", "Américo Ramos"], ["Ministra de Negocios Extranjeros, Cooperación y Comunidades", "Ilza Maria dos Santos Amado Vaz"], ["Ministra de Diplomacia, Cooperación y Diáspora", "Esterline Gonçalves Género"], ["Ministro de Defensa y Seguridad Nacional", "General de Brigada Olinto Amado de Ceita Paquete"], ["Ministro de Finanzas, Estrategia y Administración Pública", "Hélio Silva Vaz de Almeida"], ["Ministro de Economía, Energía y Transformación Digital", "Orlando Borges da Mata"], ["Ministro de Justicia, Asuntos Parlamentarios y Descentralización", "Wilfred Viegas Moniz"], ["Ministro de Agricultura, Pesca y Desarrollo Rural", "Nilton Garrido de Sousa Pontes"], ["Ministro de Infraestructuras, Obras Públicas, Transportes y Recursos Naturales", "Nelson Mário de Carvalho Rosa Cardoso"], ["Ministro de Ambiente y Turismo Sostenible", "Adilson Real Nunes Monteiro"], ["Ministra de Educación, Cultura y Ciencia", "Isabel Maria Correia Viegas de Abreu"], ["Ministro de Salud", "Eliezer Pereira Ferreira Nunes"], ["Ministra de Trabajo, Igualdad y Asuntos Sociales", "Jailça da Silva Managem Lima"], ["Secretario de Estado de Juventud, Deportes y Comunicación Social", "Adnilson de Sousa Pereira Rosa"]]}}, "TL": {"bbox": [124.0, -9.55, 127.4, -8.1], "ficha": {"Capital": "Dili", "Organización territorial": "13 municipios, incluida la Región Administrativa Especial de Oecusse-Ambeno", "Fiesta nacional": "28 de noviembre y 20 de mayo (Restauración de la Independencia)", "Huso horario": "UTC+9", "Prefijo telefónico": "+670", "Dominio de internet": ".tl", "Organizaciones": "ONU, ASEAN (desde 2025), g7+, CPLP"}, "geografia": "Ocupa la mitad oriental de la isla de Timor, en el sudeste asiático, junto con el enclave de Oecusse en la parte occidental y las islas de Ataúro y Jaco. Limita por tierra con Indonesia y por mar con Australia, separada por el mar de Timor. Relieve montañoso (Tatamailau, 2 963 m) y clima tropical monzónico.", "relaciones": "Timor Oriental ejerce la presidencia de turno de la CPLP, por lo que es el principal interlocutor en la agenda actual de la Comunidad. Guinea Ecuatorial ingresó en la CPLP en la Cumbre de Dili de 2014, celebrada bajo presidencia timorense. Ambos comparten la experiencia de economías basadas en hidrocarburos y fondos soberanos.", "instituciones": [["Parlamento Nacional", "Parlamento unicameral de 65 diputados; mayoría del CNRT con el PD."], ["Tribunal de Recurso", "Máxima instancia judicial y juez constitucional mientras no exista el Supremo Tribunal."], ["Procuraduría General de la República", "Fiscalía del Estado."], ["Banco Central de Timor-Leste", "Supervisa el sistema financiero (moneda: dólar estadounidense) y gestiona el Fondo Petrolífero."], ["Comisión Nacional de Elecciones (CNE) y STAE", "Supervisión y administración electoral."], ["Autoridad Nacional del Petróleo y Minerales (ANPM) y TIMOR GAP", "Regulador y empresa nacional del sector."]], "fuentes": "Portal del Gobierno de Timor-Leste (timor-leste.gov.tl), Jornal da República, prensa (Tatoli, Lusa).", "gobierno": {"nota": "IX Gobierno Constitucional (desde el 1 de julio de 2023) — composición a octubre de 2026 (el ministro de Enseñanza Superior falleció en abril de 2026; la cartera la asume interinamente un Viceprimer Ministro).", "miembros": [["Presidente de la República", "José Ramos-Horta"], ["Primer Ministro", "Kay Rala Xanana Gusmão"], ["Viceprimer Ministro, Coordinador de Asuntos Económicos y Ministro de Turismo y Ambiente", "Francisco Kalbuadi Lay"], ["Viceprimer Ministro, Coordinador de Desarrollo Rural (y Enseñanza Superior, interino)", "Mariano Assanami Sabino"], ["Ministro de la Presidencia del Consejo de Ministros", "Agio Pereira"], ["Ministro de Negocios Extranjeros y Cooperación", "Bendito dos Santos Freitas"], ["Ministra de Finanzas", "Santina José Rodrigues F. Viegas Cardoso"], ["Ministro de Justicia", "Sérgio de Jesus Fernandes da Costa Hornai"], ["Ministro de Administración Estatal", "Tomás do Rosário Cabral"], ["Ministro de Defensa", "Donaciano do Rosário Gomes «Pedro Klamar Fuik»"], ["Ministro del Interior", "Francisco da Costa Guterres"], ["Ministra de Salud", "Élia A. A. dos Reis Amaral"], ["Ministra de Educación", "Dulce de Jesus Soares"], ["Ministro de Petróleo y Recursos Minerales", "Francisco da Costa Monteiro"], ["Ministro de Planificación e Inversión Estratégica", "Gastão Francisco de Sousa"], ["Ministro de Obras Públicas", "Samuel Marçal"], ["Ministro de Transportes y Comunicaciones", "Miguel Marques Gonçalves Manetelu"], ["Ministro de Comercio e Industria", "Filipus Nino Pereira"], ["Ministro de Agricultura, Ganadería, Pesca y Bosques", "Marcos da Cruz"], ["Ministra de Solidaridad Social e Inclusión", "Verónica das Dores"], ["Ministro de Asuntos de los Combatientes de la Liberación Nacional", "Gil da Costa Monteiro «Oan Soru»"], ["Ministro de Juventud, Deporte, Arte y Cultura", "Nélio Isaac Sarmento"]]}}};
+
 
 // ---------- Contenido inicial de la sección «Países de la CPLP» (editable desde la plataforma) ----------
 // Datos actualizados a diciembre de 2026. Las cifras de población son estimaciones aproximadas.
@@ -1754,4 +1894,69 @@ function instalarArchivado() {
   ScriptApp.newTrigger('revisarAlmacenamiento').timeBased().everyDays(1).atHour(3).create();
   const est = revisarAlmacenamiento();
   Logger.log('✅ REVISIÓN DIARIA DEL ALMACENAMIENTO ACTIVADA. Uso actual: ' + est.porcentaje + ' % (' + (est.usado / 1073741824).toFixed(2) + ' GB de ' + (est.limite / 1073741824).toFixed(0) + ' GB).');
+}
+
+
+// ============================================================================
+//  AYUDA MEMORIA (Bandeja CPLP → carpeta de Documentos de cada subcomité)
+// ============================================================================
+function carpetaDocumentosDeGrupo_(g) {
+  if (g === 'ML') return 'ENLACE';
+  if (g === 'CS') return 'GENERAL';
+  return g;
+}
+
+function htmlAyudaMemoria_(fila, grupos, plazo, a, sesion) {
+  const e = escaparHtmlServidor_;
+  const nombres = {};
+  leerColumnas_('Subcomites', ['letra', 'nombre']).forEach(x => { if (!nombres[x.letra]) nombres[x.letra] = x.nombre; });
+  const destino = grupos.map(g => g === 'CS' ? 'Coordinadores Sectoriales' : g === 'ML' ? 'Misión Permanente ante la CPLP (Lisboa)' : 'Subcomité ' + g + (nombres[g] ? ' — ' + nombres[g] : '')).join('; ');
+  const parrafos = t => String(t || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean).map(x => '<p>' + e(x) + '</p>').join('');
+  const lista = t => { const l = String(t || '').split('\n').map(x => x.replace(/^\s*[-•\d.)]+\s*/, '').trim()).filter(Boolean); return l.length ? '<ol>' + l.map(x => '<li>' + e(x) + '</li>').join('') + '</ol>' : '<p>—</p>'; };
+  let anexos = []; try { anexos = JSON.parse(fila.adjuntos || '[]'); } catch (x) {}
+  anexos = anexos.filter(x => !a.anexos || a.anexos.indexOf(x.url) !== -1);
+  return '<html><head><meta charset="utf-8"><style>' +
+    'body{font-family:Arial,Helvetica,sans-serif;font-size:12pt;line-height:1.6;color:#000;margin:0}' +
+    '.cab{text-align:center;border-bottom:1px solid #000;padding-bottom:8px;margin-bottom:14px}' +
+    '.cab div{font-size:10pt}.cab h1{font-size:15pt;letter-spacing:2px;margin:8px 0 0}' +
+    'table.datos{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:11pt}table.datos td{border:1px solid #999;padding:4px 8px;vertical-align:top}table.datos td.k{width:30%;font-weight:bold}' +
+    'h2{font-size:12.5pt;margin:16px 0 6px;text-align:justify;text-indent:0}' +
+    'p{text-align:justify;text-indent:1.25cm;margin:0 0 8px}ol{margin:0 0 8px 1.2cm;padding:0}li{text-align:justify;margin-bottom:5px}' +
+    '.pie{margin-top:22px;font-size:10pt;border-top:1px solid #999;padding-top:6px}</style></head><body>' +
+    '<div class="cab"><div>REPÚBLICA DE GUINEA ECUATORIAL</div><div>Ministerio de Asuntos Exteriores, Cooperación Internacional y Diáspora</div><div>Oficina de la Lusofonía — Comisión Nacional de la CPLP</div><h1>AYUDA MEMORIA</h1></div>' +
+    '<table class="datos"><tr><td class="k">Referencia</td><td>' + e(a.referencia || ('AM-' + new Date().getFullYear() + '-' + fila.id)) + '</td></tr>' +
+    '<tr><td class="k">Asunto</td><td>' + e(fila.asunto) + '</td></tr>' +
+    '<tr><td class="k">Origen</td><td>' + e(String(fila.remitente || '').replace(/<.*>/, '').trim() || fila.remitente) + (fila.fecha ? ' — recibido el ' + e(fechaCorta_(fila.fecha)) : '') + '</td></tr>' +
+    '<tr><td class="k">Destinatarios</td><td>' + e(destino) + '</td></tr>' +
+    '<tr><td class="k">Plazo de respuesta</td><td>' + (plazo ? '<b>' + e(fechaCorta_(plazo)) + '</b>' : 'Sin plazo fijado') + '</td></tr>' +
+    '<tr><td class="k">Elaborada por</td><td>' + e(sesion.nombre_completo || sesion.codigo_acceso) + ' — ' + e(fechaCorta_(new Date().toISOString())) + '</td></tr></table>' +
+    '<h2>1. Antecedentes y resumen del asunto</h2>' + parrafos(a.antecedentes) +
+    '<h2>2. Lo que se solicita</h2>' + lista(a.solicitado) +
+    '<h2>3. Recomendaciones: lo que debe hacer el Punto Focal</h2>' + lista(a.recomendaciones) +
+    (String(a.observaciones || '').trim() ? '<h2>4. Observaciones de la Coordinación</h2>' + parrafos(a.observaciones) : '') +
+    '<h2>' + (String(a.observaciones || '').trim() ? '5' : '4') + '. Anexos del expediente</h2>' +
+    (anexos.length ? '<ol>' + anexos.map(x => '<li>' + e(x.nombre) + '</li>').join('') + '</ol><p style="text-indent:0">Los anexos se encuentran en la carpeta de Documentos del subcomité y en la Bandeja CPLP de la plataforma.</p>' : '<p>Sin anexos.</p>') +
+    '<div class="pie">Plataforma de la Comisión Nacional de la CPLP · tinyurl.com/CNCPLP-GE</div></body></html>';
+}
+
+function generarAyudaMemoria_(fila, grupos, plazo, ayuda, sesion) {
+  const html = htmlAyudaMemoria_(fila, grupos, plazo, ayuda, sesion);
+  const nombre = 'Ayuda Memoria — ' + String(fila.asunto || 'asunto').replace(/[\\/:*?"<>|]/g, ' ').slice(0, 90) + '.pdf';
+  const blob = HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(nombre);
+  const archivo = crearArchivoPublico_('ayudas-memoria/' + fila.id + '/' + nombre, blob);
+  const url = urlPublicaDrive_(archivo);
+  let anexos = []; try { anexos = JSON.parse(fila.adjuntos || '[]'); } catch (x) {}
+  anexos = anexos.filter(x => !ayuda.anexos || ayuda.anexos.indexOf(x.url) !== -1);
+  const quien = (sesion.nombre_completo || sesion.codigo_acceso) + ' (Coordinación)';
+  const ref = ayuda.referencia || ('AM-' + new Date().getFullYear() + '-' + fila.id);
+  const carpetas = grupos.map(carpetaDocumentosDeGrupo_).filter((x, i, l) => x && l.indexOf(x) === i);
+  conBloqueo_(() => {
+    carpetas.forEach(cp => {
+      insertar_('documentos', { nombre_archivo: nombre, subcomite: cp, subido_por: quien, version: 'v1', confidencialidad: 'interno', url_archivo: url,
+        tipo_documento: 'Ayuda memoria', referencia: ref, asunto: fila.asunto, origen: String(fila.remitente || '').replace(/<.*>/, '').trim(), fecha_documento: new Date().toISOString().slice(0, 10), plazo: plazo || '' });
+      anexos.forEach(x => insertar_('documentos', { nombre_archivo: 'Anexo — ' + x.nombre, subcomite: cp, subido_por: quien, version: 'v1', confidencialidad: 'interno', url_archivo: x.url,
+        tipo_documento: 'Anexo de expediente', referencia: ref, asunto: fila.asunto, origen: String(fila.remitente || '').replace(/<.*>/, '').trim(), fecha_documento: String(fila.fecha || '').slice(0, 10) }));
+    });
+  });
+  return { url: url, blob: blob, nombre: nombre };
 }
