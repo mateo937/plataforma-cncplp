@@ -741,9 +741,10 @@
         <button class="btn-acceso-primario" id="btn-pedir-clave" onclick="pedirClaveAccesoV2()">Continuar</button>
       </div>
       <div id="sub-solicitud" style="display:none">
-        <div class="ayuda" style="margin-bottom:12px">Este correo todavía no está registrado. Indique quién es y la Coordinación autorizará su acceso.</div>
+        <div class="ayuda" style="margin-bottom:12px">Este correo todavía no está registrado. Indique su nombre y elija su cargo; la Coordinación lo comprobará y autorizará su acceso.</div>
         <div class="campo-form"><label>Nombre y apellidos</label><input type="text" id="input-solicitud-nombre" placeholder="Nombre completo"></div>
-        <div class="campo-form"><label>Cargo e institución</label><input type="text" id="input-solicitud-cargo" placeholder="Ej.: Punto Focal Sectorial — Ministerio de Sanidad" onkeydown="if(event.key==='Enter')enviarSolicitudV2()"></div>
+        <div class="campo-form"><label>Su cargo o responsabilidad en la plataforma</label><select id="input-solicitud-codigo" style="width:100%;padding:11px 12px;border:1.5px solid #DCE3EC;border-radius:10px;font-family:inherit;font-size:14px;background:#fff"><option value="">Cargando cargos...</option></select></div>
+        <div class="campo-form"><label>Institución (opcional)</label><input type="text" id="input-solicitud-cargo" placeholder="Ej.: Ministerio de Sanidad y Bienestar Social" onkeydown="if(event.key==='Enter')enviarSolicitudV2()"></div>
         <button class="btn-acceso-primario" id="btn-enviar-solicitud" onclick="enviarSolicitudV2()">Solicitar acceso</button>
         <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo</span></div>
       </div>
@@ -3073,15 +3074,23 @@
         : '';
       return `
       <tr>
-        <td><div class="nombre-doc"><span class="icono-doc ${icono}">${icono.toUpperCase()}</span>${escaparHtml(doc.nombre_archivo)}</div></td>
+        <td><div class="nombre-doc"><span class="icono-doc ${icono}">${icono.toUpperCase()}</span>${escaparHtml(doc.nombre_archivo)}${doc.importante === 'si' && !puedeSubirCarpetaActual ? ' <span style="color:#B7791F" title="Importante">★</span>' : ''}</div></td>
         <td>${escaparHtml(doc.subido_por || '—')}</td>
         <td><span class="version-tag">${escaparHtml(doc.version || 'v1')}</span></td>
         <td><span class="conf-tag ${conf}">${ETIQUETAS_CONF_T()[conf] || conf}</span></td>
         <td>${formatearFechaHora(doc.created_at)}</td>
-        <td style="white-space:nowrap;"><a class="btn-abrir" href="${doc.url_archivo}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;">${t('docs.abrir')}</a>${btnBorrar}</td>
+        <td style="white-space:nowrap;"><a class="btn-abrir" href="${doc.url_archivo}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block;">${t('docs.abrir')}</a>${puedeSubirCarpetaActual ? `<button type="button" class="btn-abrir" title="Los documentos importantes nunca se pasan a texto" style="margin-left:6px;${doc.importante === 'si' ? 'color:#B7791F;border-color:#C9A227;' : ''}" onclick="marcarImportanteDoc(${doc.id}, ${doc.importante === 'si' ? 'false' : 'true'})">${doc.importante === 'si' ? '★ Importante' : '☆ Importante'}</button>` : ''}${btnBorrar}</td>
       </tr>`;
     }).join('');
   }
+
+  async function marcarImportanteDoc(id, valor) {
+    const { error } = await db.from('documentos').update({ importante: valor ? 'si' : null }).eq('id', id);
+    if (error) { alert(error.message); return; }
+    const d = documentosCarpetaCache.find(x => x.id === id); if (d) d.importante = valor ? 'si' : null;
+    pintarFilasDocumentos(documentosCarpetaCache);
+  }
+  window.marcarImportanteDoc = marcarImportanteDoc;
 
   function filtrarDocumentosCarpeta(filtro) {
     const texto = (filtro || '').trim().toLowerCase();
@@ -5053,6 +5062,7 @@
       document.getElementById('texto-pendiente').textContent = 'Cuando la Coordinación la autorice, recibirá en ' + (d.correo || correoAcceso) + ' su clave personal, válida durante un mes. Revise también la carpeta de spam.';
     } else if (d.estado === 'desconocido') {
       verPasoV2('sub-solicitud');
+      cargarCargosSolicitudV2();
       document.getElementById('input-solicitud-nombre').focus();
     }
   }
@@ -5068,13 +5078,26 @@
     if (r.error) { mostrarErrorCodigo(r.error.message); return; }
     tratarRespuestaAccesoV2(r.data);
   };
+  async function cargarCargosSolicitudV2() {
+    const sel = document.getElementById('input-solicitud-codigo');
+    const r = await llamarServidor({ op: 'cargosDisponibles' });
+    if (r.error) { sel.innerHTML = '<option value="">No se pudo cargar la lista</option>'; return; }
+    const grupos = {};
+    (r.data || []).forEach(c => { const g = c.subcomite === 'GENERAL' || c.subcomite === 'LISBOA' ? c.subcomite_nombre : 'Subcomité ' + c.subcomite + (c.subcomite_nombre ? ' · ' + c.subcomite_nombre : ''); (grupos[g] = grupos[g] || []).push(c); });
+    const orden = Object.keys(grupos).sort((a, b) => (/^Coordinación/.test(a) ? 0 : /^Misión/.test(a) ? 1 : 2) - (/^Coordinación/.test(b) ? 0 : /^Misión/.test(b) ? 1 : 2) || a.localeCompare(b, 'es', { numeric: true }));
+    const escO = t => String(t || '').replace(/[&<>"]/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]));
+    sel.innerHTML = '<option value="">— Elija su cargo —</option>' + orden.map(g => '<optgroup label="' + escO(g) + '">' +
+      grupos[g].map(c => '<option value="' + escO(c.codigo) + '">' + escO(c.rol || c.codigo) + (c.ocupado ? ' (ya asignado a otra persona)' : '') + '</option>').join('') + '</optgroup>').join('');
+  }
   window.enviarSolicitudV2 = async function () {
     const nombre = document.getElementById('input-solicitud-nombre').value.trim();
     const cargo = document.getElementById('input-solicitud-cargo').value.trim();
-    if (nombre.length < 4 || cargo.length < 3) { mostrarErrorCodigo('Escriba su nombre completo y su cargo.'); return; }
+    const codigo = document.getElementById('input-solicitud-codigo').value;
+    if (nombre.length < 4) { mostrarErrorCodigo('Escriba su nombre completo.'); return; }
+    if (!codigo) { mostrarErrorCodigo('Elija su cargo o responsabilidad en la lista.'); return; }
     const btn = document.getElementById('btn-enviar-solicitud');
     btn.disabled = true; btn.textContent = 'Enviando...';
-    const r = await llamarServidor({ op: 'pedirAcceso', correo: correoAcceso, nombre: nombre, cargo: cargo });
+    const r = await llamarServidor({ op: 'pedirAcceso', correo: correoAcceso, nombre: nombre, cargo: cargo, codigo: codigo });
     btn.disabled = false; btn.textContent = 'Solicitar acceso';
     if (r.error) { mostrarErrorCodigo(r.error.message); return; }
     tratarRespuestaAccesoV2(r.data);
@@ -5174,7 +5197,9 @@
     const b = data; const e = ESTADOS_BANDEJA[b.estado] || ['—', 'gris'];
     let adjuntos = []; try { adjuntos = JSON.parse(b.adjuntos || '[]'); } catch (x) {}
     const asignados = (b.asignado_a || '').split(',').filter(Boolean);
-    let html = '<div style="display:flex;gap:8px;align-items:flex-start"><h3 style="flex:1;margin:0;font-size:15px;color:var(--marino)">' + esc(b.asunto) + '</h3><span class="etq ' + e[1] + '">' + e[0] + '</span></div>' +
+    let html = '<div style="display:flex;gap:8px;align-items:flex-start"><h3 style="flex:1;margin:0;font-size:15px;color:var(--marino)">' + esc(b.asunto) + '</h3>' +
+      (esCoordinacionV2() ? '<button class="btn-abrir" title="Los adjuntos importantes nunca se pasan a texto" style="' + (b.importante === 'si' ? 'color:#B7791F;border-color:#C9A227;' : '') + '" onclick="importanteCorreoV2(' + b.id + ',' + (b.importante === 'si' ? 'false' : 'true') + ')">' + (b.importante === 'si' ? '★ Importante' : '☆ Importante') + '</button>' : (b.importante === 'si' ? '<span style="color:#B7791F">★</span>' : '')) +
+      '<span class="etq ' + e[1] + '">' + e[0] + '</span></div>' +
       '<div class="sub" style="font-size:12px;color:var(--gris-texto);margin:6px 0 12px">De: ' + esc(b.remitente) + ' · ' + fechaCorta(b.fecha) + '</div>' +
       '<div class="cuerpo-correo">' + enlazarTexto(esc(b.cuerpo || '')) + '</div>';
     if (adjuntos.length) html += '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + adjuntos.map(a => '<a class="btn-abrir" style="text-decoration:none" target="_blank" rel="noopener" href="' + a.url + '">📎 ' + esc(a.nombre) + '</a>').join('') + '</div>';
@@ -5193,6 +5218,12 @@
     }
     det.innerHTML = html;
     if (window.innerWidth < 900) det.scrollIntoView({ behavior: 'smooth' });
+  };
+  window.importanteCorreoV2 = async function (id, valor) {
+    const { error } = await db.from('bandeja').update({ importante: valor ? 'si' : null }).eq('id', id);
+    if (error) { alert(error.message); return; }
+    const c = bandejaCache.find(x => x.id === id); if (c) c.importante = valor ? 'si' : null;
+    abrirCorreoV2(id);
   };
   window.repartirCorreoV2 = async function (id) {
     const grupos = Array.from(document.querySelectorAll('#repartir-grupos .chip-v2.on')).map(c => c.dataset.g);
@@ -5719,11 +5750,41 @@
     await Promise.all([cargarPersonasV2(), cargarSubcomitesV2(), cargarAccesosV2()]);
     const conCorreo = personasV2.filter(p => p.correo).length;
     cont.innerHTML = '<div class="aviso-v2 info">Cada persona entra con <b>su correo</b> y una <b>clave personal válida un mes</b>, que solo recibe cuando la Coordinación autoriza su acceso. Las solicitudes nuevas aparecen aquí y también le llegan por correo. «Autorizar» en la tabla envía la clave directamente a ese cargo. ' + conCorreo + ' de ' + personasV2.length + ' cargos tienen correo.</div>' +
+      '<div class="tarj-v2" id="caja-almacen-v2"><div class="vacio-v2" style="padding:8px">Comprobando almacenamiento...</div></div>' +
       '<div class="tarj-v2" id="caja-solicitudes-v2"></div>' +
       '<div class="tarj-v2"><input placeholder="Buscar por nombre, correo, cargo o subcomité..." oninput="filtrarAdminV2(this.value)" value="' + esc(adminFiltro) + '" style="width:100%;padding:10px 12px;border:1px solid var(--gris-linea);border-radius:9px;margin-bottom:10px;font-family:inherit">' +
       '<div class="tabla-scroll" style="max-height:620px;overflow:auto"><table class="tabla-v2"><thead><tr><th>Cargo</th><th>Subcomité</th><th>Nombre</th><th>Correo de acceso</th><th>Estado</th><th></th></tr></thead><tbody id="tabla-admin"></tbody></table></div></div>';
     pintarSolicitudesV2();
     pintarTablaAdmin();
+    cargarAlmacenV2();
+  };
+  async function cargarAlmacenV2(revisar) {
+    const caja = document.getElementById('caja-almacen-v2'); if (!caja) return;
+    const r = await llamarServidor({ op: revisar ? 'almacenamientoRevisar' : 'almacenamiento' });
+    if (r.error) { caja.innerHTML = '<div class="vacio-v2">' + esc(r.error.message) + '</div>'; return; }
+    const a = r.data, pct = a.porcentaje, gb = b => (b / 1073741824).toFixed(2).replace('.', ',');
+    const color = pct >= 80 ? '#C8312B' : pct >= 70 ? '#C9A227' : '#1E8A4C';
+    let html = '<h3 style="margin:0 0 10px">Almacenamiento <span class="mas" style="float:right;cursor:pointer;font-size:12px" onclick="cargarAlmacenV2(true)">↻ Revisar ahora</span></h3>' +
+      '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px"><span><b>' + gb(a.usado) + ' GB</b> de ' + gb(a.limite).replace(',00', '') + ' GB (Drive + Gmail)</span><b style="color:' + color + '">' + String(pct).replace('.', ',') + ' %</b></div>' +
+      '<div style="height:10px;background:#EEF1F5;border-radius:6px;overflow:hidden"><div style="height:100%;width:' + Math.min(pct, 100) + '%;background:' + color + '"></div></div>' +
+      '<div style="font-size:12px;color:var(--gris-texto);margin-top:8px">Aviso al 70 %. Al 80 % se propone pasar a texto (.txt) los documentos de más de un año, salvo la Base Jurídica, los proyectos activos y los marcados ★ importante. Los correos ya copiados en la Bandeja se quitan de Gmail a los 30 días.</div>';
+    const l = a.lote;
+    if (l && l.estado === 'pendiente') html += '<div class="aviso-v2 info" style="margin-top:12px">Propuesta de archivado: <b>' + l.archivos + ' documentos</b> (' + (l.total_bytes / 1048576).toFixed(1).replace('.', ',') + ' MB). <div style="margin-top:8px"><button class="btn-v2 oro" onclick="aprobarArchivadoV2(' + l.id + ')">Aprobar archivado</button> <button class="btn-abrir" onclick="descartarArchivadoV2(' + l.id + ')">Ahora no</button></div><div style="font-size:11.5px;margin-top:6px">La lista completa le llegó por correo.</div></div>';
+    else if (l && /aprobado|en_curso/.test(l.estado)) html += '<div class="aviso-v2 info" style="margin-top:12px">Archivado en curso: ' + l.procesados + ' de ' + l.archivos + ' documentos.</div>';
+    else if (l && l.estado === 'terminado') html += '<div style="font-size:12px;color:var(--gris-texto);margin-top:8px">Último archivado: ' + fechaV2(l.terminado) + ' · ' + (l.liberado / 1048576).toFixed(1).replace('.', ',') + ' MB liberados.</div>';
+    caja.innerHTML = html;
+  }
+  window.cargarAlmacenV2 = cargarAlmacenV2;
+  window.aprobarArchivadoV2 = async function (id) {
+    if (!confirm('Los documentos de la lista se convertirán en archivos de texto (.txt) que se podrán seguir leyendo, y los originales irán a la papelera de Drive (se borran a los 30 días). Se pierden imágenes, sellos y formato. ¿Aprobar?')) return;
+    const r = await llamarServidor({ op: 'archivadoAprobar', id: id });
+    if (r.error) { alert(r.error.message); return; }
+    alert('Aprobado. Empezará en un minuto y recibirá un resumen por correo al terminar.');
+    cargarAlmacenV2();
+  };
+  window.descartarArchivadoV2 = async function (id) {
+    if (!confirm('¿Descartar esta propuesta? Se volverá a proponer en la próxima revisión diaria si sigue por encima del 80 %.')) return;
+    await llamarServidor({ op: 'archivadoDescartar', id: id }); cargarAlmacenV2();
   };
   let accesosV2 = [];
   async function cargarAccesosV2() {
@@ -5752,8 +5813,8 @@
       (pend.length === 0 ? '<div class="vacio-v2" style="padding:10px">No hay solicitudes pendientes.</div>' :
         '<div class="tabla-scroll"><table class="tabla-v2"><thead><tr><th>Fecha</th><th>Persona</th><th>Cargo</th><th></th></tr></thead><tbody>' +
         pend.map(a => '<tr><td style="white-space:nowrap">' + fechaV2(a.creado) + '</td><td><b>' + esc(a.nombre || '—') + '</b><div style="font-size:11.5px;color:var(--gris-texto)">' + esc(a.correo) + '</div></td>' +
-          '<td>' + esc(a.cargo || '') + (a.codigo ? '' : '<div style="margin-top:6px"><select id="cargo-sol-' + a.id + '" style="max-width:280px;padding:6px;border-radius:7px;border:1px solid var(--gris-linea);font-family:inherit"><option value="">— Elija su cargo en la plataforma —</option>' + opcionesCargo + '</select></div>') + '</td>' +
-          '<td style="white-space:nowrap"><button class="btn-v2 oro" onclick="aprobarSolicitudV2(' + a.id + ',' + (a.codigo ? 'true' : 'false') + ')">Autorizar 30 días</button> <button class="btn-abrir" onclick="rechazarSolicitudV2(' + a.id + ')">Rechazar</button></td></tr>').join('') +
+          '<td>' + esc(a.cargo || '') + (a.registrado ? '' : '<div style="margin-top:6px"><select id="cargo-sol-' + a.id + '" style="max-width:280px;padding:6px;border-radius:7px;border:1px solid var(--gris-linea);font-family:inherit"><option value="">— Elija su cargo en la plataforma —</option>' + opcionesCargo.replace('value="' + esc(a.codigo) + '"', 'value="' + esc(a.codigo) + '" selected') + '</select></div>') + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn-v2 oro" onclick="aprobarSolicitudV2(' + a.id + ',' + (a.registrado ? 'true' : 'false') + ')">Autorizar 30 días</button> <button class="btn-abrir" onclick="rechazarSolicitudV2(' + a.id + ')">Rechazar</button></td></tr>').join('') +
         '</tbody></table></div>');
   }
   window.aprobarSolicitudV2 = async function (id, tieneCargo) {
@@ -5762,7 +5823,7 @@
       codigo = (document.getElementById('cargo-sol-' + id) || {}).value;
       if (!codigo) { alert('Elija primero el cargo de esta persona en la plataforma.'); return; }
       const p = personasV2.find(x => x.codigo_acceso === codigo);
-      if (p && p.correo && !confirm('Ese cargo ya tiene el correo ' + p.correo + '. Se sustituirá por el de la solicitud y la persona anterior perderá el acceso. ¿Continuar?')) return;
+      if (p && p.correo && p.correo.toLowerCase() !== String((accesosV2.find(x => x.id === id) || {}).correo || '').toLowerCase() && !confirm('Ese cargo ya tiene el correo ' + p.correo + '. Se sustituirá por el de la solicitud y la persona anterior perderá el acceso. ¿Continuar?')) return;
     }
     const r = await llamarServidor({ op: 'accesoAprobar', id: id, codigo: codigo });
     if (r.error) { alert(r.error.message); return; }

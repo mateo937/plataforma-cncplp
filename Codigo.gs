@@ -42,7 +42,7 @@ const TABLA_PERSONAS = 'Puntos Focales';
 const ESQUEMAS = {
   'Puntos Focales': ['id', 'created_at', 'codigo_acceso', 'nombre_completo', 'correo', 'correo_institucional', 'telefono', 'whatsapp', 'subcomite', 'rol', 'foto_url'],
   'Subcomites': ['id', 'letra', 'nombre', 'ministerio', 'direccion_general'],
-  'documentos': ['id', 'created_at', 'nombre_archivo', 'subcomite', 'subido_por', 'version', 'confidencialidad', 'url_archivo'],
+  'documentos': ['id', 'created_at', 'nombre_archivo', 'subcomite', 'subido_por', 'version', 'confidencialidad', 'url_archivo', 'importante'],
   'mensajes': ['id', 'created_at', 'grupo', 'remitente_nombre', 'remitente_rol', 'remitente_codigo', 'contenido', 'archivo_nombre', 'archivo_url'],
   'reuniones': ['id', 'created_at', 'titulo', 'fecha', 'hora', 'hora_fin', 'subcomite', 'descripcion', 'videollamada', 'invitar', 'meet_link', 'evento_id'],
   'muro': ['id', 'created_at', 'autor_codigo', 'autor_nombre', 'autor_rol', 'autor_subcomite', 'autor_foto_url', 'texto', 'archivo_nombre', 'archivo_url'],
@@ -50,9 +50,10 @@ const ESQUEMAS = {
   'muro_likes': ['id', 'created_at', 'post_id', 'autor_codigo'],
   '_archivos': ['ruta', 'file_id', 'url', 'url_antigua', 'created_at'],
   'proyectos': ['id', 'created_at', 'updated_at', 'titulo', 'tipo', 'tipologia', 'subcomite', 'estado', 'equipo', 'creado_por', 'creado_por_nombre', 'puntuacion', 'datos'],
-  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el'],
+  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el', 'importante'],
   'paises': ['id', 'codigo', 'orden', 'nombre', 'nombre_pt', 'bandera', 'capital', 'datos', 'actualizado'],
   '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira'],
+  '_archivado': ['id', 'creado', 'estado', 'archivos', 'total_bytes', 'procesados', 'liberado', 'aprobado_por', 'aprobado_el', 'terminado', 'errores'],
   '_accesos': ['id', 'creado', 'correo', 'codigo', 'nombre', 'cargo', 'estado', 'clave', 'clave_enviada', 'aprobado_por', 'aprobado_el', 'expira']
 };
 
@@ -73,6 +74,7 @@ const LIMITE_CELDA = 45000;
 
 function doGet(e) {
   if (e && e.parameter && e.parameter.solicitud) return paginaAutorizacion_(e.parameter);
+  if (e && e.parameter && e.parameter.archivado) return paginaArchivado_(e.parameter);
   if (e && e.parameter && e.parameter.estado) {
     return salidaJson_({ ok: true, plataforma: 'CN-CPLP', hora: new Date().toISOString() });
   }
@@ -156,8 +158,9 @@ function ejecutarPeticion_(p) {
   const sesion = obtenerSesion_(p.sesion);
 
   if (op === 'traducirUrls') return traducirUrls_(p.urls || []);
-  if (op === 'pedirClave' || op === 'pedirAcceso') return pedirAcceso_(p.correo, p.nombre, p.cargo);
+  if (op === 'pedirClave' || op === 'pedirAcceso') return pedirAcceso_(p.correo, p.nombre, p.cargo, p.codigo);
   if (op === 'reenviarClave') return reenviarClave_(p.correo);
+  if (op === 'cargosDisponibles') return cargosDisponibles_();
   if (op === 'verificarClave') return verificarClave_(p.correo, p.clave);
   if (op === 'cerrarSesion') return cerrarSesionServidor_(p.sesion);
 
@@ -188,6 +191,10 @@ function ejecutarPeticion_(p) {
   if (op === 'accesoAprobar') return conBloqueo_(() => accesoAprobar_(p.id, p.codigo, sesion));
   if (op === 'accesoRechazar') return conBloqueo_(() => accesoRechazar_(p.id, sesion));
   if (op === 'accesoRetirar') return conBloqueo_(() => accesoRetirar_(p.codigo, sesion));
+  if (op === 'almacenamiento') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return estadoAlmacenamiento_(); }
+  if (op === 'almacenamientoRevisar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); revisarAlmacenamiento(); return estadoAlmacenamiento_(); }
+  if (op === 'archivadoAprobar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return aprobarArchivado_(p.id, sesion.nombre_completo || sesion.codigo_acceso); }
+  if (op === 'archivadoDescartar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return conBloqueo_(() => actualizar_('_archivado', { estado: 'descartado' }, [['eq', 'id', p.id], ['eq', 'estado', 'pendiente']]).length > 0); }
   if (op === 'bandejaRepartir') return conBloqueo_(() => bandejaRepartir_(p.id, p.asignado_a, p.plazo, p.notas, sesion));
   if (op === 'bandejaEstado') return conBloqueo_(() => bandejaEstado_(p.id, p.estado, p.notas, sesion));
   if (op === 'bandejaImportar') { if (!veTodo_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return importarCorreoCPLP(); }
@@ -997,7 +1004,18 @@ function enlaceSolicitud_(id, accion) {
   return urlPlataforma_() + '?solicitud=' + id + '&accion=' + accion + '&firma=' + firmaSolicitud_(id, accion);
 }
 
-function pedirAcceso_(correo, nombre, cargo) {
+/** Lista pública de cargos para que quien pide acceso elija el suyo (sin datos personales). */
+function cargosDisponibles_() {
+  const nombres = {};
+  leerTabla_('Subcomites').forEach(s => { if (!nombres[s.letra]) nombres[s.letra] = s.nombre; });
+  return leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'rol', 'subcomite', 'correo']).map(p => ({
+    codigo: p.codigo_acceso, rol: p.rol || '', subcomite: p.subcomite || '',
+    subcomite_nombre: p.subcomite === 'GENERAL' ? 'Coordinación de la Comisión Nacional' : p.subcomite === 'LISBOA' ? 'Misión Permanente en Lisboa' : (nombres[p.subcomite] || ''),
+    ocupado: !!p.correo
+  })).filter(p => !/^CN-/i.test(p.codigo));
+}
+
+function pedirAcceso_(correo, nombre, cargo, codigoElegido) {
   const c = normalizarCorreo_(correo);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) throw new Error('Escriba un correo electrónico válido.');
   const vig = accesoVigente_(c);
@@ -1016,14 +1034,20 @@ function pedirAcceso_(correo, nombre, cargo) {
   }
   if (solicitudPendiente_(c)) return { estado: 'pendiente', correo: ocultarCorreo_(c) };
   if (!p && !String(nombre || '').trim()) return { estado: 'desconocido' };
+  let elegido = null;
+  if (!p) {
+    elegido = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'rol', 'subcomite', 'correo']).find(f => String(f.codigo_acceso).toUpperCase() === String(codigoElegido || '').toUpperCase() && !/^CN-/i.test(f.codigo_acceso));
+    if (!elegido) throw new Error('Elija su cargo o responsabilidad en la lista.');
+  }
   limitar_('acc_sol_' + c, 3, 3600, 'Ya ha enviado varias solicitudes. Espere a que la Coordinación responda.');
   const sol = conBloqueo_(() => insertar_('_accesos', {
-    creado: ahoraIso_(), correo: c, codigo: p ? p.codigo_acceso : '',
+    creado: ahoraIso_(), correo: c, codigo: p ? p.codigo_acceso : elegido.codigo_acceso,
     nombre: (p && p.nombre_completo) || String(nombre || '').trim().slice(0, 120),
-    cargo: p ? (p.rol || '') + (p.subcomite && p.subcomite !== 'GENERAL' ? ' · Subcomité ' + p.subcomite : '') : String(cargo || '').trim().slice(0, 200),
+    cargo: p ? (p.rol || '') + (p.subcomite && p.subcomite !== 'GENERAL' ? ' · Subcomité ' + p.subcomite : '')
+      : (elegido.rol || '') + (elegido.subcomite && elegido.subcomite !== 'GENERAL' ? ' · Subcomité ' + elegido.subcomite : '') + (String(cargo || '').trim() ? ' — ' + String(cargo).trim().slice(0, 150) : '') + (elegido.correo ? ' (este cargo ya tiene otro correo)' : ''),
     estado: 'pendiente'
   })[0]);
-  avisarAprobadores_(sol, !!p);
+  avisarAprobadores_(sol, !!p || !elegido.correo, !p);
   return { estado: 'pendiente', correo: ocultarCorreo_(c) };
 }
 
@@ -1032,17 +1056,17 @@ function correosAprobadores_() {
   return lista.filter((c, i) => lista.indexOf(c) === i);
 }
 
-function avisarAprobadores_(sol, registrado) {
+function avisarAprobadores_(sol, registrado, elegidoPorLaPersona) {
   const destinos = correosAprobadores_();
   if (destinos.length === 0) return;
   const datos = '<table style="font-size:14px;border-collapse:collapse;margin:10px 0">' +
     '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Nombre</td><td><b>' + escaparHtmlServidor_(sol.nombre || '—') + '</b></td></tr>' +
     '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Correo</td><td><b>' + escaparHtmlServidor_(sol.correo) + '</b></td></tr>' +
-    '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Cargo</td><td>' + escaparHtmlServidor_(sol.cargo || '—') + (registrado ? '' : ' <span style="color:#C8312B">(declarado por la persona; no está dado de alta)</span>') + '</td></tr></table>';
+    '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Cargo</td><td>' + escaparHtmlServidor_(sol.cargo || '—') + (elegidoPorLaPersona ? ' <span style="color:#B7791F">(cargo elegido por la persona; compruébelo)</span>' : '') + '</td></tr></table>';
   const botones = registrado
     ? '<p><a href="' + enlaceSolicitud_(sol.id, 'aprobar') + '" style="background:#1E8A4C;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Autorizar (30 días)</a> &nbsp; ' +
       '<a href="' + enlaceSolicitud_(sol.id, 'rechazar') + '" style="color:#C8312B;font-weight:700">Rechazar</a></p>'
-    : '<p>Esta persona no tiene un cargo asignado en la plataforma. Entre en <b>Administración → Solicitudes de acceso</b>, elija su cargo y autorícela.</p>';
+    : '<p>El cargo elegido ya tiene otra persona con acceso. Entre en <b>Administración → Solicitudes de acceso</b> para revisarlo y autorizarlo.</p>';
   enviarCorreo_(destinos.join(','), 'Solicitud de acceso: ' + (sol.nombre || sol.correo) + ' — Plataforma CN-CPLP',
     plantillaCorreo_('Nueva solicitud de acceso', '<p>Una persona pide entrar en la plataforma:</p>' + datos + botones +
       '<p style="color:#5B6B7F;font-size:12px">Si la autoriza, recibirá por correo una clave de 6 cifras válida durante ' + DIAS_ACCESO + ' días.</p>'), false);
@@ -1116,8 +1140,11 @@ function verificarClave_(correo, clave) {
 function accesosListar_(sesion) {
   if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
   const ahora = ahoraIso_();
+  const correoDe = {};
+  leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'correo']).forEach(f => { correoDe[String(f.codigo_acceso).toUpperCase()] = normalizarCorreo_(f.correo); });
   return leerTabla_('_accesos').map(a => ({
     id: a.id, creado: a.creado, correo: a.correo, codigo: a.codigo, nombre: a.nombre, cargo: a.cargo,
+    registrado: !!a.codigo && correoDe[String(a.codigo).toUpperCase()] === normalizarCorreo_(a.correo),
     estado: a.estado === 'aprobado' && String(a.expira || '') <= ahora ? 'caducado' : a.estado,
     aprobado_por: a.aprobado_por, aprobado_el: a.aprobado_el, expira: a.expira
   })).filter(a => a.estado === 'pendiente' || a.estado === 'aprobado' || String(a.creado || '') > new Date(Date.now() - 60 * 86400000).toISOString())
@@ -1200,6 +1227,9 @@ function tramitarSolicitudDesdeEnlace(id, accion, firma) {
       actualizar_('_accesos', { estado: 'rechazado', aprobado_por: 'Coordinación (enlace del correo)', aprobado_el: ahoraIso_() }, [['eq', 'id', sol.id]]);
       return 'Solicitud rechazada.';
     }
+    const ocupante = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'correo']).find(f => String(f.codigo_acceso).toUpperCase() === String(sol.codigo || '').toUpperCase());
+    if (!ocupante) return 'Esta solicitud no tiene cargo. Autorícela desde Administración en la plataforma.';
+    if (ocupante.correo && normalizarCorreo_(ocupante.correo) !== normalizarCorreo_(sol.correo)) return 'Ese cargo ya lo ocupa otra persona. Revíselo y autorícelo desde Administración en la plataforma.';
     const r = aprobarSolicitud_(sol, null, 'Coordinación (enlace del correo)');
     return '✅ Acceso autorizado hasta el ' + fechaCorta_(r.expira) + '. La persona ya ha recibido su clave por correo.';
   });
@@ -1290,7 +1320,9 @@ function correosDeGrupos_(grupos) {
 
 function importarCorreoCPLP() {
   const etiqueta = GmailApp.getUserLabelByName('Plataforma-importado') || GmailApp.createLabel('Plataforma-importado');
-  const hilos = GmailApp.search('in:inbox -label:Plataforma-importado newer_than:60d', 0, 25);
+  // Hilos nuevos + respuestas recientes en hilos ya importados (no se duplican: se comprueba cada mensaje).
+  const hilos = GmailApp.search('in:inbox -label:Plataforma-importado newer_than:60d', 0, 25)
+    .concat(GmailApp.search('in:inbox label:Plataforma-importado newer_than:2d', 0, 25));
   let nuevos = 0;
   const yaIds = {};
   leerColumnas_('bandeja', ['gmail_id']).forEach(f => { yaIds[f.gmail_id] = true; });
@@ -1497,4 +1529,229 @@ function soloEditor_() {
   if (props.getProperty('MANTENIMIENTO') !== 'si') throw new Error('Para ejecutar esto, cree antes la propiedad MANTENIMIENTO = si en Configuración del proyecto.');
   props.deleteProperty('MANTENIMIENTO');
   MANTENIMIENTO_ABIERTO = true;
+}
+
+
+// ============================================================================
+//  ALMACENAMIENTO: aviso al 70 %, archivado a texto (.txt) al 80 % con aprobación
+// ============================================================================
+const AVISO_ALMACEN = 0.70, UMBRAL_ARCHIVADO = 0.80, OBJETIVO_TRAS_ARCHIVAR = 0.65;
+const DIAS_ANTIGUEDAD_ARCHIVO = 365;
+const TIPOS_CONVERTIBLES = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/rtf', 'application/vnd.oasis.opendocument.text'];
+const ESTADOS_PROYECTO_CERRADO = ['Cerrado', 'No aprobado'];
+
+function estadoAlmacenamiento_() {
+  const usado = DriveApp.getStorageUsed(), limite = DriveApp.getStorageLimit() || 15 * 1024 * 1024 * 1024;
+  const lote = leerTabla_('_archivado').filter(l => l.estado !== 'descartado').sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+  return {
+    usado: usado, limite: limite, porcentaje: Math.round(usado / limite * 1000) / 10,
+    lote: lote ? { id: lote.id, estado: lote.estado, creado: lote.creado, archivos: JSON.parse(lote.archivos || '[]').length, total_bytes: Number(lote.total_bytes || 0), procesados: Number(lote.procesados || 0), liberado: Number(lote.liberado || 0), terminado: lote.terminado, errores: lote.errores } : null
+  };
+}
+
+/** Se ejecuta cada día (activador). También limpia de Gmail los correos ya copiados en la Bandeja. */
+function revisarAlmacenamiento() {
+  try { limpiarGmailDuplicado_(); } catch (e) { console.error('Limpieza de Gmail: ' + e); }
+  const est = estadoAlmacenamiento_();
+  const pct = est.usado / est.limite;
+  const props = PropertiesService.getScriptProperties();
+  const ultimoAviso = Number(props.getProperty('AVISO_ALMACEN_ENVIADO') || 0);
+  const destinos = correosAprobadores_();
+  if (pct >= UMBRAL_ARCHIVADO && !(est.lote && /pendiente|aprobado|en_curso/.test(est.lote.estado))) {
+    const lote = prepararLoteArchivado_(est);
+    if (lote && destinos.length) {
+      enviarCorreo_(destinos.join(','), 'Almacenamiento al ' + Math.round(pct * 100) + ' % — archivado pendiente de su aprobación',
+        plantillaCorreo_('Archivado de documentos antiguos',
+          '<p>El almacenamiento de la plataforma está al <b>' + Math.round(pct * 100) + ' %</b>.</p>' +
+          '<p>Se han seleccionado <b>' + lote.n + ' documentos</b> de más de un año (' + (lote.bytes / 1048576).toFixed(1) + ' MB). No incluye la Base Jurídica, los proyectos activos ni los marcados como «importante».</p>' +
+          '<p>Si lo aprueba, cada documento se convertirá en un archivo de texto (.txt) que se podrá seguir leyendo en la plataforma, y el original irá a la papelera de Drive (se borra solo a los 30 días). Se pierden imágenes, sellos y formato.</p>' +
+          '<p><a href="' + urlPlataforma_() + '?archivado=' + lote.id + '&firma=' + firmaSolicitud_(lote.id, 'archivado') + '" style="background:#1E8A4C;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Ver la lista y aprobar</a></p>' +
+          '<p style="color:#5B6B7F;font-size:12px">También puede revisarlo en Administración → Almacenamiento.</p>'), false);
+    }
+  } else if (pct >= AVISO_ALMACEN && Date.now() - ultimoAviso > 14 * 86400000 && destinos.length) {
+    enviarCorreo_(destinos.join(','), 'Almacenamiento de la plataforma al ' + Math.round(pct * 100) + ' %',
+      plantillaCorreo_('Aviso de almacenamiento', '<p>El almacenamiento de la plataforma (15 GB gratuitos) está al <b>' + Math.round(pct * 100) + ' %</b>. Al llegar al 80 % le propondremos pasar a texto los documentos de más de un año que no sean importantes.</p><p>Puede marcar como «importante» los documentos que no deban tocarse nunca.</p>'), false);
+    props.setProperty('AVISO_ALMACEN_ENVIADO', String(Date.now()));
+  }
+  return est;
+}
+
+/** Quita de Gmail los correos ya copiados en la Bandeja (con sus adjuntos) hace más de 30 días. */
+function limpiarGmailDuplicado_() {
+  const copiados = {};
+  leerColumnas_('bandeja', ['gmail_id']).forEach(f => { if (f.gmail_id) copiados[f.gmail_id] = true; });
+  const hilos = GmailApp.search('label:Plataforma-importado has:attachment older_than:30d', 0, 100);
+  const aBorrar = hilos.filter(h => h.getMessages().every(m => {
+    if (!copiados[m.getId()] && !/calendar-notification|mailer-daemon|no-reply@accounts\.google|noreply-apps-scripts/i.test(m.getFrom())) return false;
+    return m.getAttachments({ includeInlineImages: false }).every(a => a.getSize() <= 25 * 1024 * 1024);
+  }));
+  for (let i = 0; i < aBorrar.length; i += 100) GmailApp.moveThreadsToTrash(aBorrar.slice(i, i + 100));
+  return aBorrar.length;
+}
+
+function idsEnTexto_(texto) {
+  const ids = [];
+  String(texto || '').replace(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]{20,})/g, (m, id) => { ids.push(id); return m; });
+  return ids;
+}
+
+/** Archivos que nunca se archivan: Base Jurídica, proyectos activos y documentos marcados «importante». */
+function archivosProtegidos_() {
+  const prot = {};
+  const marcar = t => idsEnTexto_(t).forEach(id => { prot[id] = true; });
+  const activos = {};
+  leerColumnas_('proyectos', ['id', 'estado']).forEach(p => { if (ESTADOS_PROYECTO_CERRADO.indexOf(String(p.estado)) === -1) activos['PROY-' + p.id] = true; });
+  leerColumnas_('documentos', ['subcomite', 'url_archivo', 'importante']).forEach(d => {
+    const sc = String(d.subcomite || '');
+    if (sc === 'BASE-JURIDICA' || d.importante === 'si' || activos[sc]) marcar(d.url_archivo);
+  });
+  leerColumnas_('bandeja', ['adjuntos', 'importante']).forEach(b => { if (b.importante === 'si') marcar(b.adjuntos); });
+  return prot;
+}
+
+function prepararLoteArchivado_(est) {
+  const protegidos = archivosProtegidos_();
+  const limite = new Date(Date.now() - DIAS_ANTIGUEDAD_ARCHIVO * 86400000);
+  const candidatos = [];
+  const recorrer = carpeta => {
+    const it = carpeta.getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      if (TIPOS_CONVERTIBLES.indexOf(f.getMimeType()) === -1) continue;
+      if (f.getDateCreated() > limite || protegidos[f.getId()]) continue;
+      candidatos.push({ id: f.getId(), nombre: f.getName(), bytes: f.getSize(), fecha: f.getDateCreated().toISOString() });
+    }
+    const sub = carpeta.getFolders();
+    while (sub.hasNext()) { const c = sub.next(); if (c.getName() !== 'archivado-texto') recorrer(c); }
+  };
+  recorrer(carpetaRaiz_());
+  if (candidatos.length === 0) return null;
+  candidatos.sort((a, b) => a.fecha.localeCompare(b.fecha));   // primero lo más antiguo
+  const hayQueLiberar = Math.max(est.usado - OBJETIVO_TRAS_ARCHIVAR * est.limite, 0);
+  const lista = []; let suma = 0;
+  for (const c of candidatos) { if (suma >= hayQueLiberar && lista.length) break; lista.push(c); suma += c.bytes; if (lista.length >= 400) break; }
+  const fila = conBloqueo_(() => insertar_('_archivado', { creado: ahoraIso_(), estado: 'pendiente', archivos: JSON.stringify(lista), total_bytes: suma, procesados: 0, liberado: 0 })[0]);
+  return { id: fila.id, n: lista.length, bytes: suma };
+}
+
+function aprobarArchivado_(id, quien) {
+  const r = conBloqueo_(() => actualizar_('_archivado', { estado: 'aprobado', aprobado_por: quien, aprobado_el: ahoraIso_() }, [['eq', 'id', id], ['eq', 'estado', 'pendiente']]));
+  if (r.length === 0) throw new Error('Este archivado ya no está pendiente.');
+  programarArchivado_(1);
+  return true;
+}
+
+function programarArchivado_(minutos) {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'procesarArchivado').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('procesarArchivado').timeBased().after(minutos * 60 * 1000).create();
+}
+
+function paginaArchivado_(par) {
+  const id = String(par.archivado || '');
+  const lote = leerTabla_('_archivado').find(l => String(l.id) === id);
+  let cuerpo;
+  if (!lote || firmaSolicitud_(id, 'archivado') !== String(par.firma || '')) cuerpo = '<p>Enlace no válido.</p>';
+  else if (lote.estado !== 'pendiente') cuerpo = '<p>Este archivado ya fue tramitado (' + escaparHtmlServidor_(lote.estado) + ').</p>';
+  else {
+    const lista = JSON.parse(lote.archivos || '[]');
+    cuerpo = '<p>Se convertirán a texto <b>' + lista.length + ' documentos</b> (' + (Number(lote.total_bytes) / 1048576).toFixed(1) + ' MB):</p><div style="max-height:320px;overflow:auto;border:1px solid #E3E8EF;border-radius:8px;padding:8px 12px;font-size:13px">' +
+      lista.map(a => '<div style="padding:3px 0;border-bottom:1px solid #F0F2F6">' + escaparHtmlServidor_(a.nombre) + ' <span style="color:#5B6B7F">· ' + a.fecha.slice(0, 10) + ' · ' + (a.bytes / 1048576).toFixed(1) + ' MB</span></div>').join('') + '</div>' +
+      '<p style="font-size:13px;color:#5B6B7F">Seguirán apareciendo en la plataforma como texto. Los originales van a la papelera de Drive y se borran solos a los 30 días.</p>' +
+      '<button id="b" onclick="this.disabled=true;google.script.run.withSuccessHandler(function(m){document.getElementById(\'r\').innerHTML=m;document.getElementById(\'b\').style.display=\'none\'}).withFailureHandler(function(e){document.getElementById(\'r\').textContent=e.message;}).aprobarArchivadoDesdeEnlace(\'' + id + '\',\'' + escaparHtmlServidor_(par.firma) + '\')" style="background:#1E8A4C;color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">Aprobar el archivado</button><div id="r" style="margin-top:16px;font-weight:600"></div>';
+  }
+  return HtmlService.createHtmlOutput('<div style="font-family:Arial,sans-serif;max-width:560px;margin:40px auto;padding:24px;border:1px solid #E3E8EF;border-radius:12px"><div style="font-size:12px;color:#5B6B7F">Comisión Nacional de la CPLP · Guinea Ecuatorial</div><h2 style="color:#0A2540;margin:6px 0 16px">Archivado de documentos antiguos</h2>' + cuerpo + '</div>')
+    .setTitle('Archivado — CN-CPLP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function aprobarArchivadoDesdeEnlace(id, firma) {
+  if (firmaSolicitud_(String(id), 'archivado') !== String(firma)) throw new Error('Enlace no válido.');
+  aprobarArchivado_(id, 'Coordinación (enlace del correo)');
+  return '✅ Archivado aprobado. Empezará en un minuto y recibirá un resumen por correo al terminar.';
+}
+
+/** Activador: convierte por tandas (máx. ~4,5 min por ejecución) y se vuelve a programar si queda trabajo. */
+function procesarArchivado() {
+  const inicio = Date.now();
+  const lote = leerTabla_('_archivado').find(l => l.estado === 'aprobado' || l.estado === 'en_curso');
+  if (!lote) return;
+  const lista = JSON.parse(lote.archivos || '[]');
+  let procesados = Number(lote.procesados || 0), liberado = Number(lote.liberado || 0);
+  const errores = lote.errores ? String(lote.errores).split('\n') : [];
+  const protegidos = archivosProtegidos_();   // por si alguien lo ha marcado «importante» después
+  while (procesados < lista.length && Date.now() - inicio < 270000) {
+    const a = lista[procesados];
+    try {
+      if (!protegidos[a.id]) liberado += archivarUno_(a);
+    } catch (e) { errores.push(a.nombre + ': ' + (e && e.message || e)); }
+    procesados++;
+    conBloqueo_(() => actualizar_('_archivado', { estado: 'en_curso', procesados: procesados, liberado: liberado, errores: errores.slice(-50).join('\n') }, [['eq', 'id', lote.id]]));
+  }
+  if (procesados < lista.length) { programarArchivado_(1); return; }
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'procesarArchivado').forEach(t => ScriptApp.deleteTrigger(t));
+  conBloqueo_(() => actualizar_('_archivado', { estado: 'terminado', terminado: ahoraIso_() }, [['eq', 'id', lote.id]]));
+  const destinos = correosAprobadores_();
+  if (destinos.length) enviarCorreo_(destinos.join(','), 'Archivado terminado — ' + (liberado / 1048576).toFixed(1) + ' MB liberados',
+    plantillaCorreo_('Archivado terminado', '<p>Se han pasado a texto <b>' + (lista.length - errores.length) + '</b> documentos y se han liberado <b>' + (liberado / 1048576).toFixed(1) + ' MB</b> (el espacio se recupera del todo cuando Drive vacía la papelera, a los 30 días).</p>' +
+      (errores.length ? '<p>No se pudieron convertir ' + errores.length + ' documentos; se han dejado como estaban.</p>' : '')), false);
+}
+
+function llamadaDrive_(metodo, url, cuerpo) {
+  const op = { method: metodo, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true };
+  if (cuerpo) { op.contentType = 'application/json'; op.payload = JSON.stringify(cuerpo); }
+  const r = UrlFetchApp.fetch(url, op);
+  if (r.getResponseCode() >= 300) throw new Error('Drive ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  return r;
+}
+
+/** Convierte un documento a .txt, cambia los enlaces de la plataforma y manda el original a la papelera. */
+function archivarUno_(a) {
+  const original = DriveApp.getFileById(a.id);
+  if (original.isTrashed()) return 0;
+  const copia = JSON.parse(llamadaDrive_('post', 'https://www.googleapis.com/drive/v3/files/' + a.id + '/copy?ocrLanguage=es&fields=id',
+    { name: 'tmp-' + a.nombre, mimeType: 'application/vnd.google-apps.document' }).getContentText());
+  let texto;
+  try { texto = llamadaDrive_('get', 'https://www.googleapis.com/drive/v3/files/' + copia.id + '/export?mimeType=text/plain').getContentText('UTF-8'); }
+  finally { try { llamadaDrive_('delete', 'https://www.googleapis.com/drive/v3/files/' + copia.id); } catch (e) {} }
+  if (!texto || texto.replace(/\s/g, '').length < 20) throw new Error('no se pudo extraer texto legible');
+  const cabecera = 'DOCUMENTO ARCHIVADO EN VERSIÓN DE TEXTO — Plataforma CN-CPLP\n' +
+    'Original: ' + a.nombre + '\nFecha del original: ' + a.fecha.slice(0, 10) + '\nConvertido el: ' + ahoraIso_().slice(0, 10) + '\n' +
+    'Nota: se conservan las palabras; se han perdido imágenes, firmas, sellos y formato.\n' + new Array(60).join('=') + '\n\n';
+  const nombreTxt = a.nombre.replace(/\.[^.]+$/, '') + '.txt';
+  const txt = carpetaPara_('archivado-texto/' + a.fecha.slice(0, 4) + '/x').createFile(Utilities.newBlob(cabecera + texto, 'text/plain', nombreTxt));
+  try { txt.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  const urlNueva = 'https://drive.google.com/file/d/' + txt.getId() + '/view';
+  sustituirEnlacesArchivo_(a.id, urlNueva, nombreTxt);
+  const bytes = original.getSize();
+  original.setTrashed(true);
+  return bytes;
+}
+
+function sustituirEnlacesArchivo_(idViejo, urlNueva, nombreTxt) {
+  const re = new RegExp('https?://[^"\\s]*?(?:[?&]id=|/d/)' + idViejo.replace(/[-]/g, '\\-') + '[^"\\s]*', 'g');
+  const tablas = { documentos: ['url_archivo', 'nombre_archivo'], mensajes: ['archivo_url', 'archivo_nombre'], muro: ['archivo_url', 'archivo_nombre'] };
+  conBloqueo_(() => {
+    Object.keys(tablas).forEach(t => {
+      const [colUrl, colNombre] = tablas[t];
+      leerTabla_(t).filter(f => String(f[colUrl] || '').indexOf(idViejo) !== -1).forEach(f => {
+        const cambios = {}; cambios[colUrl] = String(f[colUrl]).replace(re, urlNueva);
+        cambios[colNombre] = String(f[colNombre] || nombreTxt).replace(/\.[^.]+$/, '') + ' [texto archivado].txt';
+        actualizar_(t, cambios, [['eq', 'id', f.id]]);
+      });
+    });
+    leerTabla_('bandeja').filter(f => String(f.adjuntos || '').indexOf(idViejo) !== -1).forEach(f => {
+      let lista = []; try { lista = JSON.parse(f.adjuntos); } catch (e) {}
+      lista.forEach(x => { if (String(x.url).indexOf(idViejo) !== -1) { x.url = urlNueva; x.nombre = String(x.nombre).replace(/\.[^.]+$/, '') + ' [texto archivado].txt'; } });
+      actualizar_('bandeja', { adjuntos: JSON.stringify(lista) }, [['eq', 'id', f.id]]);
+    });
+  });
+}
+
+/** Ejecutar UNA VEZ (con MANTENIMIENTO = si): activa la revisión diaria del almacenamiento. */
+function instalarArchivado() {
+  soloEditor_();
+  hoja_('_archivado');
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'revisarAlmacenamiento').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('revisarAlmacenamiento').timeBased().everyDays(1).atHour(3).create();
+  const est = revisarAlmacenamiento();
+  Logger.log('✅ REVISIÓN DIARIA DEL ALMACENAMIENTO ACTIVADA. Uso actual: ' + est.porcentaje + ' % (' + (est.usado / 1073741824).toFixed(2) + ' GB de ' + (est.limite / 1073741824).toFixed(0) + ' GB).');
 }
