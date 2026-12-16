@@ -736,9 +736,23 @@
         <div class="campo-form">
           <label>Correo electrónico</label>
           <input type="email" id="input-correo-acceso" placeholder="nombre@dominio.com" autocomplete="email" onkeydown="if(event.key==='Enter')pedirClaveAccesoV2()">
-          <div class="ayuda">Escriba el correo con el que la Coordinación le ha dado de alta. Le enviaremos una clave de 6 cifras; no necesita contraseña.</div>
+          <div class="ayuda">Escriba su correo. La Coordinación autoriza cada acceso y usted recibe por correo una clave personal de 6 cifras, válida durante un mes.</div>
         </div>
-        <button class="btn-acceso-primario" id="btn-pedir-clave" onclick="pedirClaveAccesoV2()">Recibir clave por correo</button>
+        <button class="btn-acceso-primario" id="btn-pedir-clave" onclick="pedirClaveAccesoV2()">Continuar</button>
+      </div>
+      <div id="sub-solicitud" style="display:none">
+        <div class="ayuda" style="margin-bottom:12px">Este correo todavía no está registrado. Indique quién es y la Coordinación autorizará su acceso.</div>
+        <div class="campo-form"><label>Nombre y apellidos</label><input type="text" id="input-solicitud-nombre" placeholder="Nombre completo"></div>
+        <div class="campo-form"><label>Cargo e institución</label><input type="text" id="input-solicitud-cargo" placeholder="Ej.: Punto Focal Sectorial — Ministerio de Sanidad" onkeydown="if(event.key==='Enter')enviarSolicitudV2()"></div>
+        <button class="btn-acceso-primario" id="btn-enviar-solicitud" onclick="enviarSolicitudV2()">Solicitar acceso</button>
+        <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo</span></div>
+      </div>
+      <div id="sub-pendiente" style="display:none">
+        <div style="text-align:center;font-size:34px;margin:4px 0 6px">⏳</div>
+        <div style="text-align:center;font-weight:700;color:#0A2540;margin-bottom:6px">Solicitud enviada a la Coordinación</div>
+        <div class="ayuda" style="text-align:center;margin-bottom:14px" id="texto-pendiente"></div>
+        <button class="btn-acceso-primario" onclick="mostrarPasoClaveV2('')">Ya tengo mi clave</button>
+        <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo</span></div>
       </div>
       <div id="sub-clave" style="display:none">
         <div class="campo-form">
@@ -747,7 +761,8 @@
           <input type="text" inputmode="numeric" maxlength="6" id="input-clave-acceso" class="clave-input" placeholder="••••••" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')verificarClaveAccesoV2()">
         </div>
         <button class="btn-acceso-primario" id="btn-verificar-clave" onclick="verificarClaveAccesoV2()">Entrar</button>
-        <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo o pedir otra clave</span></div>
+        <div class="enlace-cambiar"><span onclick="reenviarClaveV2()">¿No encuentra la clave? Reenviármela</span></div>
+        <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo</span></div>
       </div>
       <div id="error-codigo" style="display:none;color:#C8312B;font-size:13px;margin-top:10px;font-weight:600;"></div>
       <input type="hidden" id="input-codigo">
@@ -4997,7 +5012,8 @@
   }
 
   function aplicarPermisosV2() {
-    document.getElementById('nav-admin-v2').style.display = esCoordinacionV2() ? '' : 'none';
+    document.getElementById('nav-admin-v2').style.display = esCoordinacionV2() ? 'flex' : 'none';
+    if (esCoordinacionV2()) cargarAccesosV2();
     const imp = document.getElementById('btn-importar-correo');
     if (imp) imp.style.display = veTodoV2() ? '' : 'none';
     actualizarBadgeBandejaV2();
@@ -5007,28 +5023,59 @@
 
   // ================= ENTRADA CON CORREO =================
   let correoAcceso = '';
+  const fechaV2 = iso => { try { return new Date(iso).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } };
+  function verPasoV2(id) {
+    ['sub-correo', 'sub-solicitud', 'sub-pendiente', 'sub-clave'].forEach(x => { const el = document.getElementById(x); if (el) el.style.display = x === id ? 'block' : 'none'; });
+    document.getElementById('error-codigo').style.display = 'none';
+  }
+  window.mostrarPasoClaveV2 = function (texto) {
+    verPasoV2('sub-clave');
+    document.getElementById('texto-clave-enviada').textContent = texto || 'Escriba la clave de 6 cifras que recibió por correo cuando la Coordinación autorizó su acceso.';
+    const i = document.getElementById('input-clave-acceso'); i.value = ''; i.focus();
+  };
+  function tratarRespuestaAccesoV2(d) {
+    if (d.estado === 'activo') {
+      mostrarPasoClaveV2(d.enviado
+        ? 'Le hemos enviado su clave a ' + d.correo + ' (revise también el spam). Es válida hasta el ' + fechaV2(d.expira) + '.'
+        : 'Escriba su clave personal de 6 cifras (la recibió por correo). Es válida hasta el ' + fechaV2(d.expira) + '.');
+    } else if (d.estado === 'pendiente') {
+      verPasoV2('sub-pendiente');
+      document.getElementById('texto-pendiente').textContent = 'Cuando la Coordinación la autorice, recibirá en ' + (d.correo || correoAcceso) + ' su clave personal, válida durante un mes. Revise también la carpeta de spam.';
+    } else if (d.estado === 'desconocido') {
+      verPasoV2('sub-solicitud');
+      document.getElementById('input-solicitud-nombre').focus();
+    }
+  }
   window.pedirClaveAccesoV2 = async function () {
     const input = document.getElementById('input-correo-acceso');
-    const err = document.getElementById('error-codigo');
-    err.style.display = 'none';
+    document.getElementById('error-codigo').style.display = 'none';
     correoAcceso = (input.value || '').trim().toLowerCase();
     if (!correoAcceso) { mostrarErrorCodigo('Escriba su correo electrónico.'); return; }
     const btn = document.getElementById('btn-pedir-clave');
-    btn.disabled = true; btn.textContent = 'Enviando clave...';
-    const r = await llamarServidor({ op: 'pedirClave', correo: correoAcceso });
-    btn.disabled = false; btn.textContent = 'Recibir clave por correo';
+    btn.disabled = true; btn.textContent = 'Comprobando...';
+    const r = await llamarServidor({ op: 'pedirAcceso', correo: correoAcceso });
+    btn.disabled = false; btn.textContent = 'Continuar';
     if (r.error) { mostrarErrorCodigo(r.error.message); return; }
-    document.getElementById('sub-correo').style.display = 'none';
-    document.getElementById('sub-clave').style.display = 'block';
-    document.getElementById('texto-clave-enviada').textContent = 'Hemos enviado una clave de 6 cifras a ' + (r.data.correo || correoAcceso) + '. Revise también la carpeta de spam.';
-    document.getElementById('input-clave-acceso').value = '';
-    document.getElementById('input-clave-acceso').focus();
+    tratarRespuestaAccesoV2(r.data);
   };
-  window.volverCorreoV2 = function () {
-    document.getElementById('sub-clave').style.display = 'none';
-    document.getElementById('sub-correo').style.display = 'block';
-    document.getElementById('error-codigo').style.display = 'none';
+  window.enviarSolicitudV2 = async function () {
+    const nombre = document.getElementById('input-solicitud-nombre').value.trim();
+    const cargo = document.getElementById('input-solicitud-cargo').value.trim();
+    if (nombre.length < 4 || cargo.length < 3) { mostrarErrorCodigo('Escriba su nombre completo y su cargo.'); return; }
+    const btn = document.getElementById('btn-enviar-solicitud');
+    btn.disabled = true; btn.textContent = 'Enviando...';
+    const r = await llamarServidor({ op: 'pedirAcceso', correo: correoAcceso, nombre: nombre, cargo: cargo });
+    btn.disabled = false; btn.textContent = 'Solicitar acceso';
+    if (r.error) { mostrarErrorCodigo(r.error.message); return; }
+    tratarRespuestaAccesoV2(r.data);
   };
+  window.reenviarClaveV2 = async function () {
+    if (!correoAcceso) { volverCorreoV2(); return; }
+    const r = await llamarServidor({ op: 'reenviarClave', correo: correoAcceso });
+    if (r.error) { mostrarErrorCodigo(r.error.message); return; }
+    document.getElementById('texto-clave-enviada').textContent = 'Le hemos reenviado su clave a ' + r.data.correo + '. Revise también la carpeta de spam.';
+  };
+  window.volverCorreoV2 = function () { verPasoV2('sub-correo'); };
   window.verificarClaveAccesoV2 = async function () {
     const clave = (document.getElementById('input-clave-acceso').value || '').trim();
     if (clave.length < 6) { mostrarErrorCodigo('Escriba las 6 cifras de la clave.'); return; }
@@ -5659,12 +5706,70 @@
     const cont = document.getElementById('contenido-admin');
     if (!esCoordinacionV2()) { cont.innerHTML = '<div class="vacio-v2">Solo la Coordinación puede ver esta pestaña.</div>'; return; }
     cont.innerHTML = '<div class="vacio-v2">Cargando...</div>';
-    await Promise.all([cargarPersonasV2(), cargarSubcomitesV2()]);
+    await Promise.all([cargarPersonasV2(), cargarSubcomitesV2(), cargarAccesosV2()]);
     const conCorreo = personasV2.filter(p => p.correo).length;
-    cont.innerHTML = '<div class="aviso-v2 info">Cada persona entra con <b>su correo</b>: recibe una clave de 6 cifras y no necesita contraseña. Asigne aquí el correo de cada cargo y pulse «Invitar» para enviarle las instrucciones. ' + conCorreo + ' de ' + personasV2.length + ' cargos tienen correo.</div>' +
+    cont.innerHTML = '<div class="aviso-v2 info">Cada persona entra con <b>su correo</b> y una <b>clave personal válida un mes</b>, que solo recibe cuando la Coordinación autoriza su acceso. Las solicitudes nuevas aparecen aquí y también le llegan por correo. «Autorizar» en la tabla envía la clave directamente a ese cargo. ' + conCorreo + ' de ' + personasV2.length + ' cargos tienen correo.</div>' +
+      '<div class="tarj-v2" id="caja-solicitudes-v2"></div>' +
       '<div class="tarj-v2"><input placeholder="Buscar por nombre, correo, cargo o subcomité..." oninput="filtrarAdminV2(this.value)" value="' + esc(adminFiltro) + '" style="width:100%;padding:10px 12px;border:1px solid var(--gris-linea);border-radius:9px;margin-bottom:10px;font-family:inherit">' +
       '<div class="tabla-scroll" style="max-height:620px;overflow:auto"><table class="tabla-v2"><thead><tr><th>Cargo</th><th>Subcomité</th><th>Nombre</th><th>Correo de acceso</th><th>Estado</th><th></th></tr></thead><tbody id="tabla-admin"></tbody></table></div></div>';
+    pintarSolicitudesV2();
     pintarTablaAdmin();
+  };
+  let accesosV2 = [];
+  async function cargarAccesosV2() {
+    const r = await llamarServidor({ op: 'accesosListar' });
+    accesosV2 = r.error ? [] : (r.data || []);
+    actualizarBadgeAdminV2();
+  }
+  function actualizarBadgeAdminV2() {
+    const nav = document.getElementById('nav-admin-v2'); if (!nav) return;
+    let b = nav.querySelector('.badge-sol-v2');
+    const n = accesosV2.filter(a => a.estado === 'pendiente').length;
+    if (!b) { b = document.createElement('span'); b.className = 'badge-sol-v2'; b.style.cssText = 'margin-left:auto;background:#C8312B;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700'; nav.appendChild(b); }
+    b.textContent = n; b.style.display = n ? '' : 'none';
+  }
+  window.actualizarSolicitudesV2 = async function () { await cargarAccesosV2(); if (document.getElementById('caja-solicitudes-v2')) { pintarSolicitudesV2(); pintarTablaAdmin(); } };
+  function accesoDe(p) {
+    const c = String(p.correo || '').toLowerCase();
+    return accesosV2.find(a => a.estado === 'aprobado' && String(a.codigo).toUpperCase() === String(p.codigo_acceso).toUpperCase() && String(a.correo).toLowerCase() === c) || null;
+  }
+  function pintarSolicitudesV2() {
+    const caja = document.getElementById('caja-solicitudes-v2'); if (!caja) return;
+    const pend = accesosV2.filter(a => a.estado === 'pendiente');
+    const opcionesCargo = personasV2.slice().sort((a, b) => (a.correo ? 1 : 0) - (b.correo ? 1 : 0) || String(a.codigo_acceso).localeCompare(String(b.codigo_acceso)))
+      .map(p => '<option value="' + esc(p.codigo_acceso) + '">' + esc(etiquetaRol(p.codigo_acceso) + ' · ' + (p.subcomite || '') + (p.nombre_completo ? ' · ' + p.nombre_completo : '') + (p.correo ? ' (tiene correo)' : ' (libre)')) + '</option>').join('');
+    caja.innerHTML = '<h3 style="margin:0 0 10px">Solicitudes de acceso ' + (pend.length ? '<span class="etq oro">' + pend.length + ' pendiente' + (pend.length > 1 ? 's' : '') + '</span>' : '') + ' <span class="mas" style="float:right;cursor:pointer;font-size:12px" onclick="actualizarSolicitudesV2()">↻ Actualizar</span></h3>' +
+      (pend.length === 0 ? '<div class="vacio-v2" style="padding:10px">No hay solicitudes pendientes.</div>' :
+        '<div class="tabla-scroll"><table class="tabla-v2"><thead><tr><th>Fecha</th><th>Persona</th><th>Cargo</th><th></th></tr></thead><tbody>' +
+        pend.map(a => '<tr><td style="white-space:nowrap">' + fechaV2(a.creado) + '</td><td><b>' + esc(a.nombre || '—') + '</b><div style="font-size:11.5px;color:var(--gris-texto)">' + esc(a.correo) + '</div></td>' +
+          '<td>' + esc(a.cargo || '') + (a.codigo ? '' : '<div style="margin-top:6px"><select id="cargo-sol-' + a.id + '" style="max-width:280px;padding:6px;border-radius:7px;border:1px solid var(--gris-linea);font-family:inherit"><option value="">— Elija su cargo en la plataforma —</option>' + opcionesCargo + '</select></div>') + '</td>' +
+          '<td style="white-space:nowrap"><button class="btn-v2 oro" onclick="aprobarSolicitudV2(' + a.id + ',' + (a.codigo ? 'true' : 'false') + ')">Autorizar 30 días</button> <button class="btn-abrir" onclick="rechazarSolicitudV2(' + a.id + ')">Rechazar</button></td></tr>').join('') +
+        '</tbody></table></div>');
+  }
+  window.aprobarSolicitudV2 = async function (id, tieneCargo) {
+    let codigo = null;
+    if (!tieneCargo) {
+      codigo = (document.getElementById('cargo-sol-' + id) || {}).value;
+      if (!codigo) { alert('Elija primero el cargo de esta persona en la plataforma.'); return; }
+      const p = personasV2.find(x => x.codigo_acceso === codigo);
+      if (p && p.correo && !confirm('Ese cargo ya tiene el correo ' + p.correo + '. Se sustituirá por el de la solicitud y la persona anterior perderá el acceso. ¿Continuar?')) return;
+    }
+    const r = await llamarServidor({ op: 'accesoAprobar', id: id, codigo: codigo });
+    if (r.error) { alert(r.error.message); return; }
+    alert('Acceso autorizado hasta el ' + fechaV2(r.data.expira) + '. La persona ha recibido su clave por correo.');
+    await cargarPersonasV2(); await actualizarSolicitudesV2();
+  };
+  window.rechazarSolicitudV2 = async function (id) {
+    if (!confirm('¿Rechazar esta solicitud de acceso?')) return;
+    const r = await llamarServidor({ op: 'accesoRechazar', id: id });
+    if (r.error) { alert(r.error.message); return; }
+    await actualizarSolicitudesV2();
+  };
+  window.retirarAccesoV2 = async function (codigo) {
+    if (!confirm('¿Retirar el acceso a este cargo? Su clave dejará de valer y se cerrará su sesión.')) return;
+    const r = await llamarServidor({ op: 'accesoRetirar', codigo: codigo });
+    if (r.error) { alert(r.error.message); return; }
+    await actualizarSolicitudesV2();
   };
   window.filtrarAdminV2 = t => { adminFiltro = t; pintarTablaAdmin(); };
   function pintarTablaAdmin() {
@@ -5673,8 +5778,8 @@
     const lista = personasV2.slice().sort((a, b) => orden(a.codigo_acceso) - orden(b.codigo_acceso) || String(a.subcomite).localeCompare(String(b.subcomite)) || String(a.codigo_acceso).localeCompare(String(b.codigo_acceso)))
       .filter(p => !t || [p.nombre_completo, p.correo, p.rol, p.subcomite, p.codigo_acceso].join(' ').toLowerCase().indexOf(t) !== -1);
     document.getElementById('tabla-admin').innerHTML = lista.map(p => '<tr><td><b style="font-size:12.5px">' + esc(etiquetaRol(p.codigo_acceso)) + '</b><div style="font-size:11px;color:var(--gris-texto)">' + esc(p.rol || '') + '</div></td><td>' + esc(p.subcomite || '') + '</td><td>' + esc(p.nombre_completo || '—') + '</td><td>' + (p.correo ? esc(p.correo) : '<span style="color:var(--rojo-ge)">Sin correo</span>') + '</td>' +
-      '<td>' + (p.nombre_completo ? '<span class="etq verde">Activo</span>' : p.correo ? '<span class="etq oro">Pendiente</span>' : '<span class="etq gris">Sin asignar</span>') + '</td>' +
-      '<td style="white-space:nowrap"><button class="btn-abrir" onclick="abrirPersonaV2(\'' + esc(p.codigo_acceso) + '\')">Editar</button> ' + (p.correo ? '<button class="btn-abrir" onclick="invitarPersonaV2(\'' + esc(p.codigo_acceso) + '\')">Invitar</button>' : '') + '</td></tr>').join('');
+      '<td>' + (accesoDe(p) ? '<span class="etq verde">Acceso hasta ' + fechaV2(accesoDe(p).expira) + '</span>' : p.correo ? '<span class="etq oro">Sin acceso</span>' : '<span class="etq gris">Sin asignar</span>') + '</td>' +
+      '<td style="white-space:nowrap"><button class="btn-abrir" onclick="abrirPersonaV2(\'' + esc(p.codigo_acceso) + '\')">Editar</button> ' + (p.correo ? '<button class="btn-abrir" onclick="invitarPersonaV2(\'' + esc(p.codigo_acceso) + '\')">' + (accesoDe(p) ? 'Renovar 30 días' : 'Autorizar') + '</button>' : '') + (accesoDe(p) && !(usuarioActual && usuarioActual.codigo_acceso === p.codigo_acceso) ? ' <button class="btn-abrir" onclick="retirarAccesoV2(\'' + esc(p.codigo_acceso) + '\')">Retirar</button>' : '') + '</td></tr>').join('');
   }
   window.abrirPersonaV2 = async function (codigo) {
     await Promise.all([personasV2.length ? null : cargarPersonasV2(), cargarSubcomitesV2()]);
@@ -5729,9 +5834,12 @@
     if (typeof cargarDirectorio === 'function') cargarDirectorio();
   };
   window.invitarPersonaV2 = async function (codigo) {
-    if (!confirm('¿Enviar por correo la invitación con las instrucciones para entrar?')) return;
+    const p = personasV2.find(x => x.codigo_acceso === codigo);
+    if (!confirm('¿Autorizar el acceso de ' + ((p && (p.nombre_completo || p.correo)) || codigo) + ' durante 30 días? Recibirá por correo una clave nueva (la anterior dejará de valer).')) return;
     const r = await llamarServidor({ op: 'invitar', codigo: codigo });
-    alert(r.error ? r.error.message : 'Invitación enviada.');
+    if (r.error) { alert(r.error.message); return; }
+    alert('Acceso autorizado hasta el ' + fechaV2(r.data.expira) + '. La clave se ha enviado por correo.');
+    await actualizarSolicitudesV2();
   };
 
   // ================= TEXTOS (ES / PT) =================

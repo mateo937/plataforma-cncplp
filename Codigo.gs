@@ -52,17 +52,18 @@ const ESQUEMAS = {
   'proyectos': ['id', 'created_at', 'updated_at', 'titulo', 'tipo', 'tipologia', 'subcomite', 'estado', 'equipo', 'creado_por', 'creado_por_nombre', 'puntuacion', 'datos'],
   'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el'],
   'paises': ['id', 'codigo', 'orden', 'nombre', 'nombre_pt', 'bandera', 'capital', 'datos', 'actualizado'],
-  '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira']
+  '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira'],
+  '_accesos': ['id', 'creado', 'correo', 'codigo', 'nombre', 'cargo', 'estado', 'clave', 'aprobado_por', 'aprobado_el', 'expira']
 };
 
 // Grupos de permisos por el prefijo del código interno de cada cargo.
-function esCoordinacion(codigo) { const c = String(codigo || '').toUpperCase(); return c.indexOf('CN-') === 0 || c.indexOf('PFN-') === 0; }
-function veTodo(codigo) { const c = String(codigo || '').toUpperCase(); return esCoordinacion(c) || c.indexOf('EA-') === 0; }
-const DIAS_SESION = 60;
+function esCoordinacion_(codigo) { const c = String(codigo || '').toUpperCase(); return c.indexOf('CN-') === 0 || c.indexOf('PFN-') === 0; }
+function veTodo_(codigo) { const c = String(codigo || '').toUpperCase(); return esCoordinacion_(c) || c.indexOf('EA-') === 0; }
+const DIAS_ACCESO = 30;   // cada autorización da una clave válida durante un mes
 
 // Columnas que contienen números (el resto se guarda como texto).
 const COLUMNAS_NUMERICAS = { id: true, post_id: true };
-// Columnas que apuntan a archivos de Drive (al borrar la fila se borra también el archivo).
+// Columnas que apuntan a archivos de Drive (al borrar_ la fila se borra también el archivo).
 const COLUMNAS_ARCHIVO = ['url_archivo', 'archivo_url'];
 const LIMITE_CELDA = 45000;
 
@@ -71,10 +72,11 @@ const LIMITE_CELDA = 45000;
 // ============================================================================
 
 function doGet(e) {
+  if (e && e.parameter && e.parameter.solicitud) return paginaAutorizacion_(e.parameter);
   if (e && e.parameter && e.parameter.estado) {
-    return salidaJson({ ok: true, plataforma: 'CN-CPLP', hora: new Date().toISOString() });
+    return salidaJson_({ ok: true, plataforma: 'CN-CPLP', hora: new Date().toISOString() });
   }
-  const html = HtmlService.createHtmlOutput(obtenerPaginaHtml())
+  const html = HtmlService.createHtmlOutput(obtenerPaginaHtml_())
     .setTitle(CONFIG.TITULO_PAGINA)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -86,12 +88,12 @@ function doPost(e) {
   return ContentService.createTextOutput(api(texto)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function salidaJson(obj) {
+function salidaJson_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** La página: si existe un archivo "Index" en este proyecto se usa ese; si no, la de GitHub. */
-function obtenerPaginaHtml() {
+function obtenerPaginaHtml_() {
   try {
     return HtmlService.createHtmlOutputFromFile('Index').getContent();
   } catch (err) { /* no hay archivo Index en el proyecto: se usa GitHub */ }
@@ -125,6 +127,7 @@ function obtenerPaginaHtml() {
 
 /** Ejecutar tras subir un index.html nuevo a GitHub para verlo al momento. */
 function refrescarPagina() {
+  soloEditor_();
   CacheService.getScriptCache().remove('pagina_partes');
   Logger.log('Listo: la próxima vez que se abra la plataforma se cargará la versión nueva de GitHub.');
 }
@@ -141,7 +144,7 @@ function api(texto) {
     return JSON.stringify({ data: null, error: { message: 'Petición no válida' } });
   }
   try {
-    const resultado = ejecutarPeticion(peticion);
+    const resultado = ejecutarPeticion_(peticion);
     return JSON.stringify({ data: resultado === undefined ? null : resultado, error: null });
   } catch (err) {
     console.error(err && err.stack || err);
@@ -149,57 +152,62 @@ function api(texto) {
   }
 }
 
-function ejecutarPeticion(p) {
+function ejecutarPeticion_(p) {
   const op = p.op;
-  const sesion = obtenerSesion(p.sesion);
+  const sesion = obtenerSesion_(p.sesion);
 
-  if (op === 'traducirUrls') return traducirUrls(p.urls || []);
-  if (op === 'pedirClave') return pedirClave(p.correo);
-  if (op === 'verificarClave') return verificarClave(p.correo, p.clave);
-  if (op === 'cerrarSesion') return cerrarSesionServidor(p.sesion);
+  if (op === 'traducirUrls') return traducirUrls_(p.urls || []);
+  if (op === 'pedirClave' || op === 'pedirAcceso') return pedirAcceso_(p.correo, p.nombre, p.cargo);
+  if (op === 'reenviarClave') return reenviarClave_(p.correo);
+  if (op === 'verificarClave') return verificarClave_(p.correo, p.clave);
+  if (op === 'cerrarSesion') return cerrarSesionServidor_(p.sesion);
 
   // ---- Operaciones sobre tablas ----
   if (op === 'select' || op === 'insert' || op === 'update' || op === 'delete') {
-    if (!ESQUEMAS[p.tabla] || p.tabla === '_archivos') throw new Error('Tabla desconocida: ' + p.tabla);
-    autorizarTabla(p, sesion);
-    if (op === 'select') return consultar(p, sesion);
-    return conBloqueo(() => {
-      if (op === 'insert') return resultadoUnico(insertar(p.tabla, p.valores, sesion), p.unico);
+    if (!ESQUEMAS[p.tabla] || String(p.tabla).charAt(0) === '_') throw new Error('Tabla desconocida: ' + p.tabla);
+    autorizarTabla_(p, sesion);
+    if (op === 'select') return consultar_(p, sesion);
+    return conBloqueo_(() => {
+      if (op === 'insert') return resultadoUnico_(insertar_(p.tabla, p.valores, sesion), p.unico);
       if (op === 'update') {
-        const r = actualizar(p.tabla, p.valores, p.filtros || [], sesion);
+        const r = actualizar_(p.tabla, p.valores, p.filtros || [], sesion);
         if (p.tabla === TABLA_PERSONAS) r.forEach(f => CacheService.getScriptCache().remove('ses_' + String(f.codigo_acceso || '').toUpperCase()));
-        return resultadoUnico(r, p.unico);
+        return resultadoUnico_(r, p.unico);
       }
-      return borrar(p.tabla, p.filtros || []);
+      return borrar_(p.tabla, p.filtros || []);
     });
   }
 
   // ---- Archivos ----
-  if (!sesion) throw new Error('Sesión no válida. Vuelva a entrar con su código.');
-  if (op === 'subir') return conBloqueo(() => subirArchivo(p.ruta, p.nombre, p.tipo, p.base64));
-  if (op === 'borrarArchivos') return conBloqueo(() => borrarArchivosPorRuta(p.rutas || []));
-  if (op === 'videollamada') return crearVideollamadaInstantanea(p.titulo, sesion);
-  if (op === 'yo') return leerTabla(TABLA_PERSONAS).find(f => String(f.codigo_acceso) === String(sesion.codigo_acceso)) || null;
-  if (op === 'invitar') return invitarPersona(p.codigo, sesion);
-  if (op === 'bandejaRepartir') return conBloqueo(() => bandejaRepartir(p.id, p.asignado_a, p.plazo, p.notas, sesion));
-  if (op === 'bandejaEstado') return conBloqueo(() => bandejaEstado(p.id, p.estado, p.notas, sesion));
-  if (op === 'bandejaImportar') { if (!veTodo(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return importarCorreoCPLP(); }
-  if (op === 'avisarEquipoProyecto') return avisarEquipoProyecto(p.id, p.nuevos || [], sesion);
+  if (!sesion) throw new Error('Sesión no válida. Vuelva a entrar con su correo.');
+  if (op === 'subir') return conBloqueo_(() => subirArchivo_(p.ruta, p.nombre, p.tipo, p.base64));
+  if (op === 'borrarArchivos') return conBloqueo_(() => borrarArchivosPorRuta_(p.rutas || []));
+  if (op === 'videollamada') return crearVideollamadaInstantanea_(p.titulo, sesion);
+  if (op === 'yo') return leerTabla_(TABLA_PERSONAS).find(f => String(f.codigo_acceso) === String(sesion.codigo_acceso)) || null;
+  if (op === 'invitar') return conBloqueo_(() => invitarPersona_(p.codigo, sesion));
+  if (op === 'accesosListar') return accesosListar_(sesion);
+  if (op === 'accesoAprobar') return conBloqueo_(() => accesoAprobar_(p.id, p.codigo, sesion));
+  if (op === 'accesoRechazar') return conBloqueo_(() => accesoRechazar_(p.id, sesion));
+  if (op === 'accesoRetirar') return conBloqueo_(() => accesoRetirar_(p.codigo, sesion));
+  if (op === 'bandejaRepartir') return conBloqueo_(() => bandejaRepartir_(p.id, p.asignado_a, p.plazo, p.notas, sesion));
+  if (op === 'bandejaEstado') return conBloqueo_(() => bandejaEstado_(p.id, p.estado, p.notas, sesion));
+  if (op === 'bandejaImportar') { if (!veTodo_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return importarCorreoCPLP(); }
+  if (op === 'avisarEquipoProyecto') return avisarEquipoProyecto_(p.id, p.nuevos || [], sesion);
 
   throw new Error('Operación desconocida: ' + op);
 }
 
 // ---------- Sesión y permisos ----------
 
-function obtenerSesion(token) {
+function obtenerSesion_(token) {
   if (!token) return null;
-  const codigo = codigoDeToken(token);
+  const codigo = codigoDeToken_(token);
   if (!codigo) return null;
   const cache = CacheService.getScriptCache();
   const claveCache = 'ses_' + String(codigo).toUpperCase();
   const enCache = cache.get(claveCache);
   if (enCache) return JSON.parse(enCache);
-  const filas = leerColumnas(TABLA_PERSONAS, ['codigo_acceso', 'nombre_completo', 'subcomite', 'correo']);
+  const filas = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'nombre_completo', 'subcomite', 'correo']);
   const persona = filas.find(f => String(f.codigo_acceso || '').toUpperCase() === String(codigo).toUpperCase());
   if (!persona) return null;
   cache.put(claveCache, JSON.stringify(persona), 600);
@@ -207,10 +215,10 @@ function obtenerSesion(token) {
 }
 
 /** Lee solo algunas columnas (más rápido que leer la tabla entera con las fotos). */
-function leerColumnas(tabla, columnas) {
-  const h = hoja(tabla);
+function leerColumnas_(tabla, columnas) {
+  const h = hoja_(tabla);
   const n = h.getLastRow();
-  const cab = cabeceras(h);
+  const cab = cabeceras_(h);
   if (n < 2) return [];
   const datos = {};
   columnas.forEach(c => {
@@ -220,13 +228,13 @@ function leerColumnas(tabla, columnas) {
   const filas = [];
   for (let i = 0; i < n - 1; i++) {
     const o = {};
-    columnas.forEach(c => { o[c] = datos[c] ? desdeCelda(c, datos[c][i][0]) : null; });
+    columnas.forEach(c => { o[c] = datos[c] ? desdeCelda_(c, datos[c][i][0]) : null; });
     filas.push(o);
   }
   return filas;
 }
 
-function autorizarTabla(p, sesion) {
+function autorizarTabla_(p, sesion) {
   if (!sesion) throw new Error('Sesión no válida. Vuelva a entrar con su correo.');
   const yo = String(sesion.codigo_acceso || '').toUpperCase();
   const filtros = p.filtros || [];
@@ -237,15 +245,19 @@ function autorizarTabla(p, sesion) {
     if (p.op === 'update') {
       if (!porCodigo) throw new Error('Operación no permitida');
       const codigo = String(filtros[0][2] || '').toUpperCase();
-      if (codigo !== yo && !esCoordinacion(yo)) throw new Error('Solo puede modificar su propio perfil');
-      if (!esCoordinacion(yo)) ['codigo_acceso', 'rol', 'subcomite', 'id'].forEach(c => { if (p.valores) delete p.valores[c]; });
+      if (codigo !== yo && !esCoordinacion_(yo)) throw new Error('Solo puede modificar su propio perfil');
+      if (!esCoordinacion_(yo)) ['codigo_acceso', 'rol', 'subcomite', 'id', 'correo'].forEach(c => { if (p.valores) delete p.valores[c]; });
       if (p.valores && p.valores.correo) p.valores.correo = String(p.valores.correo).trim().toLowerCase();
+      if (p.valores && Object.prototype.hasOwnProperty.call(p.valores, 'correo')) {
+        const antes = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'correo']).find(f => String(f.codigo_acceso).toUpperCase() === codigo);
+        if (antes && normalizarCorreo_(antes.correo) !== normalizarCorreo_(p.valores.correo)) conBloqueo_(() => cerrarSesionesDe_(codigo));
+      }
       return;
     }
-    if (!esCoordinacion(yo)) throw new Error('Solo la coordinación puede gestionar usuarios');
+    if (!esCoordinacion_(yo)) throw new Error('Solo la coordinación puede gestionar usuarios');
     if (p.op === 'insert') {
       const lista = Array.isArray(p.valores) ? p.valores : [p.valores];
-      const existentes = leerColumnas(TABLA_PERSONAS, ['codigo_acceso']).map(f => String(f.codigo_acceso).toUpperCase());
+      const existentes = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso']).map(f => String(f.codigo_acceso).toUpperCase());
       lista.forEach(v => {
         v.codigo_acceso = String(v.codigo_acceso || '').toUpperCase().trim();
         if (!v.codigo_acceso || existentes.indexOf(v.codigo_acceso) !== -1) throw new Error('Código interno vacío o repetido: ' + v.codigo_acceso);
@@ -255,8 +267,8 @@ function autorizarTabla(p, sesion) {
     if (p.op === 'delete' && porCodigo && String(filtros[0][2]).toUpperCase() === yo) throw new Error('No puede borrarse a sí mismo');
     return;
   }
-  if ((p.tabla === 'Subcomites' || p.tabla === 'paises') && p.op !== 'select' && !esCoordinacion(yo)) throw new Error('Solo la coordinación puede modificar esto');
-  if (p.tabla === 'bandeja' && p.op !== 'select' && !esCoordinacion(yo)) throw new Error('Solo la coordinación puede modificar la bandeja');
+  if ((p.tabla === 'Subcomites' || p.tabla === 'paises') && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar esto');
+  if (p.tabla === 'bandeja' && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar la bandeja');
   if (p.tabla === 'proyectos') {
     if (p.op === 'insert') {
       const v = p.valores || {};
@@ -265,10 +277,10 @@ function autorizarTabla(p, sesion) {
       return;
     }
     if (p.op === 'update' || p.op === 'delete') {
-      const proy = leerTabla('proyectos').filter(f => cumpleFiltros(f, filtros));
+      const proy = leerTabla_('proyectos').filter(f => cumpleFiltros_(f, filtros));
       proy.forEach(pr => {
         const equipo = String(pr.equipo || '').toUpperCase().split(',');
-        const puede = esCoordinacion(yo) || String(pr.creado_por).toUpperCase() === yo || (p.op === 'update' && equipo.indexOf(yo) !== -1);
+        const puede = esCoordinacion_(yo) || String(pr.creado_por).toUpperCase() === yo || (p.op === 'update' && equipo.indexOf(yo) !== -1);
         if (!puede) throw new Error('No forma parte del equipo de este proyecto');
       });
       if (p.valores) { delete p.valores.creado_por; p.valores.updated_at = new Date().toISOString(); }
@@ -277,9 +289,9 @@ function autorizarTabla(p, sesion) {
 }
 
 /** Lo que cada persona puede ver de las tablas con acceso restringido. */
-function filtrarVisibles(tabla, filas, sesion) {
+function filtrarVisibles_(tabla, filas, sesion) {
   const yo = String(sesion.codigo_acceso || '').toUpperCase();
-  if (veTodo(yo)) return filas;
+  if (veTodo_(yo)) return filas;
   const misGrupos = [String(sesion.subcomite || '')];
   if (yo.indexOf('ML-') === 0) misGrupos.push('ML');
   if (yo.indexOf('CS-') === 0) misGrupos.push('CS');
@@ -294,7 +306,7 @@ function filtrarVisibles(tabla, filas, sesion) {
   return filas;
 }
 
-function conBloqueo(fn) {
+function conBloqueo_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try { return fn(); } finally { lock.releaseLock(); }
@@ -304,15 +316,15 @@ function conBloqueo(fn) {
 //  BASE DE DATOS (Hoja de cálculo)
 // ============================================================================
 
-function libro() {
+function libro_() {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('ID_HOJA');
   if (!id) throw new Error('La plataforma no está instalada. Ejecute instalar() en el editor de Apps Script.');
   return SpreadsheetApp.openById(id);
 }
 
-function hoja(tabla) {
-  const ss = libro();
+function hoja_(tabla) {
+  const ss = libro_();
   let h = ss.getSheetByName(tabla);
   if (!h) {
     h = ss.insertSheet(tabla);
@@ -323,34 +335,34 @@ function hoja(tabla) {
   return h;
 }
 
-function cabeceras(h) {
+function cabeceras_(h) {
   const n = h.getLastColumn();
   if (n === 0) return [];
   return h.getRange(1, 1, 1, n).getValues()[0].map(String);
 }
 
-function asegurarColumnas(h, cab, claves) {
+function asegurarColumnas_(h, cab, claves) {
   const nuevas = claves.filter(k => cab.indexOf(k) === -1);
   if (nuevas.length === 0) return cab;
   h.getRange(1, cab.length + 1, 1, nuevas.length).setNumberFormat('@').setValues([nuevas]).setFontWeight('bold');
   return cab.concat(nuevas);
 }
 
-function leerTabla(tabla) {
-  const h = hoja(tabla);
+function leerTabla_(tabla) {
+  const h = hoja_(tabla);
   const filas = h.getLastRow();
-  const cab = cabeceras(h);
+  const cab = cabeceras_(h);
   if (filas < 2 || cab.length === 0) return [];
   const valores = h.getRange(2, 1, filas - 1, cab.length).getValues();
   return valores.map((fila, i) => {
     const obj = {};
-    cab.forEach((c, j) => { obj[c] = desdeCelda(c, fila[j]); });
+    cab.forEach((c, j) => { obj[c] = desdeCelda_(c, fila[j]); });
     Object.defineProperty(obj, '__fila', { value: i + 2, enumerable: false });
     return obj;
   });
 }
 
-function desdeCelda(col, v) {
+function desdeCelda_(col, v) {
   if (v === '' || v === null || v === undefined) return null;
   if (col === 'datos' && typeof v === 'string' && v.indexOf('drive:') === 0) {
     try { return DriveApp.getFileById(v.substring(6)).getBlob().getDataAsString('UTF-8'); } catch (err) { return null; }
@@ -364,13 +376,13 @@ function desdeCelda(col, v) {
   return v;
 }
 
-function aCelda(v) {
+function aCelda_(v) {
   if (v === null || v === undefined) return '';
   if (typeof v === 'object') return JSON.stringify(v);
   return String(v);
 }
 
-function compararValores(a, b) {
+function compararValores_(a, b) {
   if (a === null || a === undefined) return (b === null || b === undefined) ? 0 : -1;
   if (b === null || b === undefined) return 1;
   const na = Number(a), nb = Number(b);
@@ -381,7 +393,7 @@ function compararValores(a, b) {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-function cumpleFiltros(fila, filtros) {
+function cumpleFiltros_(fila, filtros) {
   return filtros.every(f => {
     const tipo = f[0], col = f[1], valor = f[2];
     const actual = fila[col];
@@ -390,10 +402,10 @@ function cumpleFiltros(fila, filtros) {
       return actual !== null && actual !== undefined && String(actual) === String(valor);
     }
     if (tipo === 'neq') return String(actual) !== String(valor);
-    if (tipo === 'gte') return actual !== null && compararValores(actual, valor) >= 0;
-    if (tipo === 'gt') return actual !== null && compararValores(actual, valor) > 0;
-    if (tipo === 'lte') return actual !== null && compararValores(actual, valor) <= 0;
-    if (tipo === 'lt') return actual !== null && compararValores(actual, valor) < 0;
+    if (tipo === 'gte') return actual !== null && compararValores_(actual, valor) >= 0;
+    if (tipo === 'gt') return actual !== null && compararValores_(actual, valor) > 0;
+    if (tipo === 'lte') return actual !== null && compararValores_(actual, valor) <= 0;
+    if (tipo === 'lt') return actual !== null && compararValores_(actual, valor) < 0;
     if (tipo === 'in') return (valor || []).map(String).indexOf(String(actual)) !== -1;
     if (tipo === 'ilike' || tipo === 'like') {
       const patron = String(valor).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
@@ -403,7 +415,7 @@ function cumpleFiltros(fila, filtros) {
   });
 }
 
-function recortarColumnas(filas, columnas) {
+function recortarColumnas_(filas, columnas) {
   if (!columnas || columnas === '*') return filas;
   const lista = String(columnas).split(',').map(s => s.trim()).filter(Boolean);
   return filas.map(f => {
@@ -413,9 +425,9 @@ function recortarColumnas(filas, columnas) {
   });
 }
 
-function consultar(p, sesion) {
-  let filas = leerTabla(p.tabla).filter(f => cumpleFiltros(f, p.filtros || []));
-  if (sesion && (p.tabla === 'bandeja' || p.tabla === 'proyectos')) filas = filtrarVisibles(p.tabla, filas, sesion);
+function consultar_(p, sesion) {
+  let filas = leerTabla_(p.tabla).filter(f => cumpleFiltros_(f, p.filtros || []));
+  if (sesion && (p.tabla === 'bandeja' || p.tabla === 'proyectos')) filas = filtrarVisibles_(p.tabla, filas, sesion);
   if (p.tabla === TABLA_PERSONAS) filas = filas.map(f => Object.assign({}, f));
   const ordenes = p.orden || [];
   if (ordenes.length) {
@@ -425,18 +437,18 @@ function consultar(p, sesion) {
         const va = a[o.columna], vb = b[o.columna];
         const nulaA = va === null || va === undefined, nulaB = vb === null || vb === undefined;
         if (nulaA !== nulaB) return nulaA ? (o.ascendente === false ? -1 : 1) : (o.ascendente === false ? 1 : -1);
-        const c = compararValores(va, vb);
+        const c = compararValores_(va, vb);
         if (c !== 0) return o.ascendente === false ? -c : c;
       }
       return 0;
     });
   }
   if (p.limite) filas = filas.slice(0, p.limite);
-  filas = recortarColumnas(filas, p.columnas);
-  return resultadoUnico(filas, p.unico);
+  filas = recortarColumnas_(filas, p.columnas);
+  return resultadoUnico_(filas, p.unico);
 }
 
-function resultadoUnico(filas, unico) {
+function resultadoUnico_(filas, unico) {
   if (unico === 'maybe') return filas[0] || null;
   if (unico === 'single') {
     if (filas.length !== 1) throw new Error('Se esperaba una sola fila');
@@ -445,7 +457,7 @@ function resultadoUnico(filas, unico) {
   return filas;
 }
 
-function siguienteId(tabla, h, cab) {
+function siguienteId_(tabla, h, cab) {
   const props = PropertiesService.getScriptProperties();
   const clave = 'SEQ_' + tabla;
   let actual = Number(props.getProperty(clave) || 0);
@@ -462,7 +474,7 @@ function siguienteId(tabla, h, cab) {
 }
 
 /** Prepara los valores antes de guardarlos (imágenes grandes → Drive). */
-function limpiarValores(obj) {
+function limpiarValores_(obj) {
   const limpio = {};
   Object.keys(obj || {}).forEach(k => {
     if (k.indexOf('_') === 0 && k !== '_') return;
@@ -470,9 +482,9 @@ function limpiarValores(obj) {
     if (k === 'datos' && v && typeof v === 'object') v = JSON.stringify(v);
     if (typeof v === 'string' && v.length > LIMITE_CELDA) {
       if (k === 'datos') {
-        v = 'drive:' + guardarTextoGrandeEnDrive(v);
+        v = 'drive:' + guardarTextoGrandeEnDrive_(v);
       } else if (v.indexOf('data:') === 0) {
-        v = guardarDataUriEnDrive(v, 'imagenes');
+        v = guardarDataUriEnDrive_(v, 'imagenes');
       } else {
         v = v.substring(0, LIMITE_CELDA);
       }
@@ -482,58 +494,58 @@ function limpiarValores(obj) {
   return limpio;
 }
 
-function insertar(tabla, valores, sesion) {
+function insertar_(tabla, valores, sesion) {
   const lista = Array.isArray(valores) ? valores : [valores];
-  const h = hoja(tabla);
-  let cab = cabeceras(h);
+  const h = hoja_(tabla);
+  let cab = cabeceras_(h);
   const insertadas = [];
   lista.forEach(v => {
     const extra = (tabla === 'reuniones') ? v : null;
-    const fila = limpiarValores(v);
-    if (cab.indexOf('id') !== -1 && (fila.id === undefined || fila.id === null)) fila.id = siguienteId(tabla, h, cab);
+    const fila = limpiarValores_(v);
+    if (cab.indexOf('id') !== -1 && (fila.id === undefined || fila.id === null)) fila.id = siguienteId_(tabla, h, cab);
     if (cab.indexOf('created_at') !== -1 && !fila.created_at) fila.created_at = new Date().toISOString();
-    if (tabla === 'reuniones') aplicarVideollamadaReunion(fila, null, extra);
-    cab = asegurarColumnas(h, cab, Object.keys(fila));
-    const nueva = cab.map(c => aCelda(fila[c]));
+    if (tabla === 'reuniones') aplicarVideollamadaReunion_(fila, null, extra);
+    cab = asegurarColumnas_(h, cab, Object.keys(fila));
+    const nueva = cab.map(c => aCelda_(fila[c]));
     const r = h.getLastRow() + 1;
     h.getRange(r, 1, 1, cab.length).setNumberFormat('@').setValues([nueva]);
     const devuelta = {};
-    cab.forEach(c => { devuelta[c] = desdeCelda(c, aCelda(fila[c])); });
+    cab.forEach(c => { devuelta[c] = desdeCelda_(c, aCelda_(fila[c])); });
     insertadas.push(devuelta);
   });
   return insertadas;
 }
 
-function actualizar(tabla, valores, filtros, sesion) {
-  const h = hoja(tabla);
-  let cab = cabeceras(h);
-  const cambios = limpiarValores(valores);
+function actualizar_(tabla, valores, filtros, sesion) {
+  const h = hoja_(tabla);
+  let cab = cabeceras_(h);
+  const cambios = limpiarValores_(valores);
   delete cambios.id;
-  cab = asegurarColumnas(h, cab, Object.keys(cambios));
-  const filas = leerTabla(tabla).filter(f => cumpleFiltros(f, filtros));
+  cab = asegurarColumnas_(h, cab, Object.keys(cambios));
+  const filas = leerTabla_(tabla).filter(f => cumpleFiltros_(f, filtros));
   const resultado = [];
   filas.forEach(f => {
     const anterior = Object.assign({}, f);
     const nueva = Object.assign({}, f, cambios);
-    if (tabla === 'reuniones') aplicarVideollamadaReunion(nueva, anterior, valores);
+    if (tabla === 'reuniones') aplicarVideollamadaReunion_(nueva, anterior, valores);
     // Las columnas que no cambian se reescriben tal cual estaban (p. ej. «datos» guardados en Drive).
     const crudo = h.getRange(f.__fila, 1, 1, cab.length).getValues()[0];
-    const celdas = cab.map((c, j) => (Object.prototype.hasOwnProperty.call(cambios, c) || nueva[c] !== f[c]) ? aCelda(nueva[c]) : aCelda(crudo[j] instanceof Date ? crudo[j].toISOString() : crudo[j]));
+    const celdas = cab.map((c, j) => (Object.prototype.hasOwnProperty.call(cambios, c) || nueva[c] !== f[c]) ? aCelda_(nueva[c]) : aCelda_(crudo[j] instanceof Date ? crudo[j].toISOString() : crudo[j]));
     h.getRange(f.__fila, 1, 1, cab.length).setNumberFormat('@').setValues([celdas]);
     const devuelta = {};
-    cab.forEach((c, j) => { devuelta[c] = desdeCelda(c, celdas[j]); });
+    cab.forEach((c, j) => { devuelta[c] = desdeCelda_(c, celdas[j]); });
     resultado.push(devuelta);
   });
   return resultado;
 }
 
-function borrar(tabla, filtros) {
+function borrar_(tabla, filtros) {
   if (!filtros || filtros.length === 0) throw new Error('Borrado sin filtro no permitido');
-  const h = hoja(tabla);
-  const filas = leerTabla(tabla).filter(f => cumpleFiltros(f, filtros));
+  const h = hoja_(tabla);
+  const filas = leerTabla_(tabla).filter(f => cumpleFiltros_(f, filtros));
   filas.sort((a, b) => b.__fila - a.__fila).forEach(f => {
-    COLUMNAS_ARCHIVO.forEach(c => { if (f[c]) borrarArchivoPorUrl(f[c]); });
-    if (tabla === 'reuniones' && f.evento_id) borrarEventoCalendario(f.evento_id);
+    COLUMNAS_ARCHIVO.forEach(c => { if (f[c]) borrarArchivoPorUrl_(f[c]); });
+    if (tabla === 'reuniones' && f.evento_id) borrarEventoCalendario_(f.evento_id);
     h.deleteRow(f.__fila);
   });
   return filas.map(f => Object.assign({}, f));
@@ -543,16 +555,16 @@ function borrar(tabla, filtros) {
 //  ARCHIVOS (Google Drive)
 // ============================================================================
 
-function carpetaRaiz() {
+function carpetaRaiz_() {
   const id = PropertiesService.getScriptProperties().getProperty('ID_CARPETA');
   if (!id) throw new Error('La plataforma no está instalada. Ejecute instalar().');
   return DriveApp.getFolderById(id);
 }
 
-function carpetaPara(ruta) {
+function carpetaPara_(ruta) {
   const partes = String(ruta || '').split('/').filter(Boolean);
   partes.pop(); // el último trozo es el nombre del archivo
-  let carpeta = carpetaRaiz();
+  let carpeta = carpetaRaiz_();
   partes.forEach(nombre => {
     const it = carpeta.getFoldersByName(nombre);
     carpeta = it.hasNext() ? it.next() : carpeta.createFolder(nombre);
@@ -560,15 +572,15 @@ function carpetaPara(ruta) {
   return carpeta;
 }
 
-function urlPublicaDrive(archivo) {
+function urlPublicaDrive_(archivo) {
   const id = archivo.getId();
   const tipo = String(archivo.getMimeType() || '');
   if (tipo.indexOf('image/') === 0) return 'https://lh3.googleusercontent.com/d/' + id;
   return 'https://drive.google.com/uc?export=download&id=' + id;
 }
 
-function crearArchivoPublico(ruta, blob) {
-  const archivo = carpetaPara(ruta).createFile(blob);
+function crearArchivoPublico_(ruta, blob) {
+  const archivo = carpetaPara_(ruta).createFile(blob);
   try {
     archivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (err) {
@@ -577,51 +589,51 @@ function crearArchivoPublico(ruta, blob) {
   return archivo;
 }
 
-function registrarArchivo(ruta, archivo, url, urlAntigua) {
-  const h = hoja('_archivos');
-  const cab = cabeceras(h);
+function registrarArchivo_(ruta, archivo, url, urlAntigua) {
+  const h = hoja_('_archivos');
+  const cab = cabeceras_(h);
   const fila = { ruta: ruta, file_id: archivo.getId(), url: url, url_antigua: urlAntigua || '', created_at: new Date().toISOString() };
-  h.getRange(h.getLastRow() + 1, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(c => aCelda(fila[c]))]);
+  h.getRange(h.getLastRow() + 1, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(c => aCelda_(fila[c]))]);
 }
 
-function subirArchivo(ruta, nombre, tipo, base64) {
+function subirArchivo_(ruta, nombre, tipo, base64) {
   if (!ruta || !base64) throw new Error('Falta el archivo');
   const bytes = Utilities.base64Decode(base64);
   if (bytes.length > CONFIG.MAX_MB * 1024 * 1024) throw new Error('El archivo supera ' + CONFIG.MAX_MB + ' MB');
   const nombreArchivo = String(ruta).split('/').pop() || nombre || 'archivo';
   const blob = Utilities.newBlob(bytes, tipo || 'application/octet-stream', nombreArchivo);
-  const archivo = crearArchivoPublico(ruta, blob);
-  const url = urlPublicaDrive(archivo);
-  registrarArchivo(ruta, archivo, url, '');
+  const archivo = crearArchivoPublico_(ruta, blob);
+  const url = urlPublicaDrive_(archivo);
+  registrarArchivo_(ruta, archivo, url, '');
   return { path: ruta, publicUrl: url, id: archivo.getId() };
 }
 
-function guardarDataUriEnDrive(dataUri, carpeta) {
+function guardarDataUriEnDrive_(dataUri, carpeta) {
   const m = String(dataUri).match(/^data:([^;,]+)?(;base64)?,(.*)$/);
   if (!m) return '';
   const tipo = m[1] || 'application/octet-stream';
   const ext = (tipo.split('/')[1] || 'bin').replace('jpeg', 'jpg');
   const ruta = carpeta + '/' + Date.now() + '_' + Utilities.getUuid().slice(0, 8) + '.' + ext;
   const bytes = m[2] ? Utilities.base64Decode(m[3]) : Utilities.newBlob(decodeURIComponent(m[3])).getBytes();
-  const archivo = crearArchivoPublico(ruta, Utilities.newBlob(bytes, tipo, ruta.split('/').pop()));
-  const url = urlPublicaDrive(archivo);
-  registrarArchivo(ruta, archivo, url, '');
+  const archivo = crearArchivoPublico_(ruta, Utilities.newBlob(bytes, tipo, ruta.split('/').pop()));
+  const url = urlPublicaDrive_(archivo);
+  registrarArchivo_(ruta, archivo, url, '');
   return url;
 }
 
-function idDesdeUrlDrive(url) {
+function idDesdeUrlDrive_(url) {
   const m = String(url || '').match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]{10,})/);
   return m ? m[1] : null;
 }
 
-function borrarArchivoPorUrl(url) {
-  const id = idDesdeUrlDrive(url);
+function borrarArchivoPorUrl_(url) {
+  const id = idDesdeUrlDrive_(url);
   if (!id) return;
-  try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { console.error('No se pudo borrar ' + id + ': ' + err); }
+  try { DriveApp.getFileById(id).setTrashed(true); } catch (err) { console.error('No se pudo borrar_ ' + id + ': ' + err); }
 }
 
-function borrarArchivosPorRuta(rutas) {
-  const registro = leerTabla('_archivos');
+function borrarArchivosPorRuta_(rutas) {
+  const registro = leerTabla_('_archivos');
   rutas.forEach(r => {
     const f = registro.find(x => x.ruta === r);
     if (f && f.file_id) {
@@ -632,8 +644,8 @@ function borrarArchivosPorRuta(rutas) {
 }
 
 /** Enlaces antiguos de Supabase escritos en la página → su nueva dirección en Drive. */
-function traducirUrls(urls) {
-  const registro = leerTabla('_archivos');
+function traducirUrls_(urls) {
+  const registro = leerTabla_('_archivos');
   const mapa = {};
   urls.forEach(u => {
     const f = registro.find(x => x.url_antigua && x.url_antigua === u);
@@ -646,8 +658,8 @@ function traducirUrls(urls) {
 //  GOOGLE MEET (videollamadas)
 // ============================================================================
 
-function correosDeInvitados(subcomite) {
-  const personas = leerTabla(TABLA_PERSONAS).filter(p => p.nombre_completo && p.correo);
+function correosDeInvitados_(subcomite) {
+  const personas = leerTabla_(TABLA_PERSONAS).filter(p => p.nombre_completo && p.correo);
   const correos = personas.filter(p => {
     if (!subcomite) return true; // reunión general: toda la red
     const cod = String(p.codigo_acceso || '').toUpperCase();
@@ -657,16 +669,16 @@ function correosDeInvitados(subcomite) {
   return correos.filter((c, i) => correos.indexOf(c) === i);
 }
 
-function sumarUnaHora(hora) {
+function sumarUnaHora_(hora) {
   const partes = String(hora || '10:00').split(':').map(Number);
   const total = (partes[0] || 0) * 60 + (partes[1] || 0) + 60;
   const h = Math.min(23, Math.floor(total / 60)), m = (h === 23 && total >= 24 * 60) ? 59 : total % 60;
   return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
 }
 
-function cuerpoEvento(fila) {
+function cuerpoEvento_(fila) {
   const hora = fila.hora || '10:00';
-  const horaFin = fila.hora_fin || sumarUnaHora(hora);
+  const horaFin = fila.hora_fin || sumarUnaHora_(hora);
   return {
     summary: fila.titulo || 'Reunión CN-CPLP',
     description: (fila.descripcion ? fila.descripcion + '\n\n' : '') + 'Reunión convocada desde la Plataforma de la Comisión Nacional de la CPLP — Guinea Ecuatorial.',
@@ -675,7 +687,7 @@ function cuerpoEvento(fila) {
   };
 }
 
-function servicioCalendario() {
+function servicioCalendario_() {
   if (typeof Calendar === 'undefined') {
     throw new Error('Falta activar el servicio «Google Calendar API» en el editor de Apps Script (Servicios ＋).');
   }
@@ -683,21 +695,21 @@ function servicioCalendario() {
 }
 
 /** Crea, cambia o quita la videollamada de una reunión al guardarla. */
-function aplicarVideollamadaReunion(fila, anterior, originales) {
+function aplicarVideollamadaReunion_(fila, anterior, originales) {
   const quiere = String(fila.videollamada || '') === 'si';
   const invitar = String(fila.invitar || '') === 'si';
   if (!fila.fecha) return;
 
   if (!quiere) {
-    if (anterior && anterior.evento_id) borrarEventoCalendario(anterior.evento_id);
+    if (anterior && anterior.evento_id) borrarEventoCalendario_(anterior.evento_id);
     fila.meet_link = null;
     fila.evento_id = null;
     return;
   }
 
-  const cal = servicioCalendario();
-  const ev = cuerpoEvento(fila);
-  if (invitar) ev.attendees = correosDeInvitados(fila.subcomite).map(c => ({ email: c }));
+  const cal = servicioCalendario_();
+  const ev = cuerpoEvento_(fila);
+  if (invitar) ev.attendees = correosDeInvitados_(fila.subcomite).map(c => ({ email: c }));
 
   if (anterior && anterior.evento_id) {
     try {
@@ -706,7 +718,7 @@ function aplicarVideollamadaReunion(fila, anterior, originales) {
       fila.evento_id = actualizado.id;
       return;
     } catch (err) {
-      console.error('No se pudo actualizar el evento, se crea uno nuevo: ' + err);
+      console.error('No se pudo actualizar_ el evento, se crea uno nuevo: ' + err);
     }
   }
   ev.conferenceData = { createRequest: { requestId: Utilities.getUuid(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
@@ -715,17 +727,17 @@ function aplicarVideollamadaReunion(fila, anterior, originales) {
   fila.evento_id = creado.id;
 }
 
-function borrarEventoCalendario(eventoId) {
+function borrarEventoCalendario_(eventoId) {
   try {
-    servicioCalendario().Events.remove('primary', eventoId, { sendUpdates: 'all' });
+    servicioCalendario_().Events.remove('primary', eventoId, { sendUpdates: 'all' });
   } catch (err) {
-    console.error('No se pudo borrar el evento ' + eventoId + ': ' + err);
+    console.error('No se pudo borrar_ el evento ' + eventoId + ': ' + err);
   }
 }
 
 /** Videollamada inmediata desde un grupo de Mensajería. */
-function crearVideollamadaInstantanea(titulo, sesion) {
-  const cal = servicioCalendario();
+function crearVideollamadaInstantanea_(titulo, sesion) {
+  const cal = servicioCalendario_();
   const inicio = new Date();
   const fin = new Date(inicio.getTime() + 60 * 60 * 1000);
   const ev = {
@@ -745,6 +757,7 @@ function crearVideollamadaInstantanea(titulo, sesion) {
 // ============================================================================
 
 function instalar() {
+  soloEditor_();
   const props = PropertiesService.getScriptProperties();
   let ss;
   if (props.getProperty('ID_HOJA')) {
@@ -754,7 +767,7 @@ function instalar() {
     props.setProperty('ID_HOJA', ss.getId());
   }
   ss.setSpreadsheetTimeZone(CONFIG.ZONA_HORARIA);
-  Object.keys(ESQUEMAS).forEach(t => hoja(t));
+  Object.keys(ESQUEMAS).forEach(t => hoja_(t));
   const sobrante = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1') || ss.getSheetByName('Hoja1');
   if (sobrante && ss.getSheets().length > 1) ss.deleteSheet(sobrante);
 
@@ -778,6 +791,7 @@ const URLS_EXTRA_MIGRAR = [
 ];
 
 function migrarDesdeSupabase() {
+  soloEditor_();
   const inicio = Date.now();
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('ID_HOJA')) instalar();
@@ -785,8 +799,8 @@ function migrarDesdeSupabase() {
   // ---- Fase 1: datos ----
   if (props.getProperty('MIGRACION_DATOS') !== 'ok') {
     TABLAS_MIGRAR.forEach(t => {
-      const filas = descargarTablaSupabase(t);
-      escribirTablaCompleta(t, filas);
+      const filas = descargarTablaSupabase_(t);
+      escribirTablaCompleta_(t, filas);
       Logger.log('Tabla «' + t + '»: ' + filas.length + ' filas copiadas.');
     });
     props.setProperty('MIGRACION_DATOS', 'ok');
@@ -795,7 +809,7 @@ function migrarDesdeSupabase() {
   }
 
   // ---- Fase 2: archivos ----
-  const pendientes = urlsSupabasePendientes();
+  const pendientes = urlsSupabasePendientes_();
   Logger.log('Archivos por copiar: ' + pendientes.length);
   let copiados = 0, fallidos = 0;
   for (let i = 0; i < pendientes.length; i++) {
@@ -804,7 +818,7 @@ function migrarDesdeSupabase() {
         '. VUELVA A EJECUTAR migrarDesdeSupabase() para continuar.');
       return;
     }
-    if (copiarArchivoSupabase(pendientes[i])) copiados++; else fallidos++;
+    if (copiarArchivoSupabase_(pendientes[i])) copiados++; else fallidos++;
   }
 
   // ---- Fase 3: sustituir enlaces antiguos por los nuevos ----
@@ -816,13 +830,14 @@ function migrarDesdeSupabase() {
 
 /** Por si hiciera falta empezar la migración desde cero (borra lo copiado de las tablas). */
 function reiniciarMigracion() {
+  soloEditor_();
   const props = PropertiesService.getScriptProperties();
   props.deleteProperty('MIGRACION_DATOS');
   props.deleteProperty('MIGRACION_ARCHIVOS');
   Logger.log('Listo. Ejecute de nuevo migrarDesdeSupabase().');
 }
 
-function descargarTablaSupabase(tabla) {
+function descargarTablaSupabase_(tabla) {
   const filas = [];
   const PAG = 1000;
   for (let desde = 0; ; desde += PAG) {
@@ -841,8 +856,8 @@ function descargarTablaSupabase(tabla) {
   return filas;
 }
 
-function escribirTablaCompleta(tabla, filas) {
-  const h = hoja(tabla);
+function escribirTablaCompleta_(tabla, filas) {
+  const h = hoja_(tabla);
   let cab = ESQUEMAS[tabla].slice();
   filas.forEach(f => Object.keys(f).forEach(k => { if (cab.indexOf(k) === -1) cab.push(k); }));
   h.clear();
@@ -850,8 +865,8 @@ function escribirTablaCompleta(tabla, filas) {
   h.setFrozenRows(1);
   if (filas.length) {
     const matriz = filas.map(f => {
-      const limpio = limpiarValores(f);
-      return cab.map(c => aCelda(limpio[c]));
+      const limpio = limpiarValores_(f);
+      return cab.map(c => aCelda_(limpio[c]));
     });
     h.getRange(2, 1, matriz.length, cab.length).setNumberFormat('@').setValues(matriz);
   }
@@ -860,22 +875,22 @@ function escribirTablaCompleta(tabla, filas) {
   PropertiesService.getScriptProperties().setProperty('SEQ_' + tabla, String(maxId));
 }
 
-function esUrlSupabase(v) {
+function esUrlSupabase_(v) {
   return typeof v === 'string' && v.indexOf(CONFIG.SUPABASE_URL + '/storage/') === 0;
 }
 
-function urlsSupabasePendientes() {
+function urlsSupabasePendientes_() {
   const ya = {};
-  leerTabla('_archivos').forEach(f => { if (f.url_antigua) ya[f.url_antigua] = true; });
+  leerTabla_('_archivos').forEach(f => { if (f.url_antigua) ya[f.url_antigua] = true; });
   const todas = {};
   TABLAS_MIGRAR.forEach(t => {
-    leerTabla(t).forEach(f => Object.keys(f).forEach(k => { if (esUrlSupabase(f[k])) todas[f[k]] = true; }));
+    leerTabla_(t).forEach(f => Object.keys(f).forEach(k => { if (esUrlSupabase_(f[k])) todas[f[k]] = true; }));
   });
   URLS_EXTRA_MIGRAR.forEach(u => { todas[u] = true; });
   return Object.keys(todas).filter(u => !ya[u]);
 }
 
-function copiarArchivoSupabase(urlAntigua) {
+function copiarArchivoSupabase_(urlAntigua) {
   const marcador = '/object/public/' + CONFIG.SUPABASE_CUBO + '/';
   const idx = urlAntigua.indexOf(marcador);
   const ruta = idx !== -1 ? decodeURIComponent(urlAntigua.substring(idx + marcador.length).split('?')[0]) : ('otros/' + Date.now());
@@ -886,8 +901,8 @@ function copiarArchivoSupabase(urlAntigua) {
       return false;
     }
     const blob = resp.getBlob().setName(ruta.split('/').pop());
-    const archivo = crearArchivoPublico(ruta, blob);
-    registrarArchivo(ruta, archivo, urlPublicaDrive(archivo), urlAntigua);
+    const archivo = crearArchivoPublico_(ruta, blob);
+    registrarArchivo_(ruta, archivo, urlPublicaDrive_(archivo), urlAntigua);
     return true;
   } catch (err) {
     Logger.log('⚠ Error con ' + ruta + ': ' + err);
@@ -896,12 +911,13 @@ function copiarArchivoSupabase(urlAntigua) {
 }
 
 function sustituirEnlacesAntiguos() {
+  soloEditor_();
   const mapa = {};
-  leerTabla('_archivos').forEach(f => { if (f.url_antigua) mapa[f.url_antigua] = f.url; });
+  leerTabla_('_archivos').forEach(f => { if (f.url_antigua) mapa[f.url_antigua] = f.url; });
   TABLAS_MIGRAR.forEach(t => {
-    const h = hoja(t);
+    const h = hoja_(t);
     const n = h.getLastRow();
-    const cab = cabeceras(h);
+    const cab = cabeceras_(h);
     if (n < 2) return;
     const rango = h.getRange(2, 1, n - 1, cab.length);
     const valores = rango.getValues();
@@ -918,9 +934,10 @@ function sustituirEnlacesAntiguos() {
 // ============================================================================
 
 function probarVideollamada() {
-  const r = crearVideollamadaInstantanea('Prueba de videollamada CN-CPLP', { nombre_completo: 'Prueba' });
+  soloEditor_();
+  const r = crearVideollamadaInstantanea_('Prueba de videollamada CN-CPLP', { nombre_completo: 'Prueba' });
   Logger.log('✅ Google Meet funciona. Enlace de prueba: ' + r.meet_link);
-  borrarEventoCalendario(r.evento_id);
+  borrarEventoCalendario_(r.evento_id);
 }
 
 
@@ -928,102 +945,306 @@ function probarVideollamada() {
 //  VERSIÓN 2 — ENTRADA CON CORREO, ADMINISTRACIÓN, BANDEJA CPLP, PROYECTOS, PAÍSES
 // ============================================================================
 
-function guardarTextoGrandeEnDrive(texto) {
-  const archivo = carpetaPara('proyectos-datos/x').createFile(Utilities.newBlob(texto, 'application/json', 'proyecto_' + Date.now() + '.json'));
+function guardarTextoGrandeEnDrive_(texto) {
+  const archivo = carpetaPara_('proyectos-datos/x').createFile(Utilities.newBlob(texto, 'application/json', 'proyecto_' + Date.now() + '.json'));
   return archivo.getId();
 }
 
-function normalizarCorreo(c) { return String(c || '').trim().toLowerCase(); }
+function normalizarCorreo_(c) { return String(c || '').trim().toLowerCase(); }
 
-function personasPorCorreo(correo) {
-  const c = normalizarCorreo(correo);
+function personasPorCorreo_(correo) {
+  const c = normalizarCorreo_(correo);
   if (!c) return [];
-  return leerColumnas(TABLA_PERSONAS, ['codigo_acceso', 'nombre_completo', 'correo', 'correo_institucional', 'rol', 'subcomite'])
-    .filter(f => normalizarCorreo(f.correo) === c || normalizarCorreo(f.correo_institucional) === c);
+  return leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'nombre_completo', 'correo', 'correo_institucional', 'rol', 'subcomite'])
+    .filter(f => normalizarCorreo_(f.correo) === c || normalizarCorreo_(f.correo_institucional) === c);
 }
 
-function pedirClave(correo) {
-  const c = normalizarCorreo(correo);
+// ---------- Acceso autorizado por la Coordinación (clave válida un mes) ----------
+//  1. La persona escribe su correo → se crea una solicitud y se avisa a la Coordinación.
+//  2. La Coordinación la autoriza (en Administración o desde el enlace del correo).
+//  3. La persona recibe una clave de 6 cifras que le sirve durante 30 días.
+//  Al caducar, vuelve a pedir acceso y la Coordinación lo autoriza de nuevo.
+
+function ahoraIso_() { return new Date().toISOString(); }
+function fechaCorta_(iso) { try { return Utilities.formatDate(new Date(iso), 'Africa/Malabo', 'dd/MM/yyyy'); } catch (e) { return String(iso || '').slice(0, 10); } }
+function ocultarCorreo_(c) { return String(c || '').replace(/(^.).*(@.*$)/, '$1•••$2'); }
+function autorizaSolo_(codigo) { return /^CN-/i.test(String(codigo || '')); }   // el Coordinador Nacional no necesita que nadie le autorice
+
+function accesoVigente_(correo) {
+  const c = normalizarCorreo_(correo), ahora = ahoraIso_();
+  return leerTabla_('_accesos').filter(a => normalizarCorreo_(a.correo) === c && a.estado === 'aprobado' && String(a.expira || '') > ahora)
+    .sort((a, b) => String(b.expira).localeCompare(String(a.expira)))[0] || null;
+}
+function solicitudPendiente_(correo) {
+  const c = normalizarCorreo_(correo);
+  return leerTabla_('_accesos').find(a => normalizarCorreo_(a.correo) === c && a.estado === 'pendiente') || null;
+}
+function limitar_(clave, maximo, segundos, mensaje) {
+  const cache = CacheService.getScriptCache();
+  const n = Number(cache.get(clave) || 0);
+  if (n >= maximo) throw new Error(mensaje);
+  cache.put(clave, String(n + 1), segundos);
+}
+function secretoAccesos_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty('SECRETO_ACCESOS');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('SECRETO_ACCESOS', s); }
+  return s;
+}
+function firmaSolicitud_(id, accion) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature('acceso:' + id + ':' + accion, secretoAccesos_())).replace(/=+$/, '').slice(0, 32);
+}
+function enlaceSolicitud_(id, accion) {
+  return urlPlataforma_() + '?solicitud=' + id + '&accion=' + accion + '&firma=' + firmaSolicitud_(id, accion);
+}
+
+function pedirAcceso_(correo, nombre, cargo) {
+  const c = normalizarCorreo_(correo);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) throw new Error('Escriba un correo electrónico válido.');
-  const personas = personasPorCorreo(c);
-  if (personas.length === 0) throw new Error('Este correo no está dado de alta en la plataforma. Pida a la Coordinación de la CN-CPLP que lo registre.');
-  const cache = CacheService.getScriptCache();
-  const envios = Number(cache.get('otp_env_' + c) || 0);
-  if (envios >= 5) throw new Error('Ha pedido demasiadas claves. Espere unos minutos y vuelva a intentarlo.');
-  const clave = String(Math.floor(100000 + Math.random() * 900000));
-  cache.put('otp_' + c, JSON.stringify({ clave: clave, intentos: 0 }), 600);
-  cache.put('otp_env_' + c, String(envios + 1), 900);
-  const p = personas[0];
-  enviarCorreo(c, 'Su clave de acceso: ' + clave + ' — Plataforma CN-CPLP',
-    plantillaCorreo('Clave de acceso',
-      '<p>' + (p.nombre_completo ? 'Estimado/a ' + escaparHtmlServidor(p.nombre_completo) + ':' : 'Bienvenido/a:') + '</p>' +
-      '<p>Su clave para entrar en la Plataforma de la Comisión Nacional de la CPLP es:</p>' +
-      '<p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#0A2540;margin:18px 0">' + clave + '</p>' +
-      '<p style="color:#5B6B7F">Es válida durante 10 minutos. Si no la ha pedido usted, ignore este correo.</p>'), true);
-  return { enviado: true, correo: c.replace(/(^.).*(@.*$)/, '$1•••$2') };
-}
-
-function verificarClave(correo, clave) {
-  const c = normalizarCorreo(correo);
-  const cache = CacheService.getScriptCache();
-  const guardado = cache.get('otp_' + c);
-  if (!guardado) throw new Error('La clave ha caducado. Pida una nueva.');
-  const dato = JSON.parse(guardado);
-  if (dato.intentos >= 5) { cache.remove('otp_' + c); throw new Error('Demasiados intentos. Pida una nueva clave.'); }
-  if (String(clave || '').trim() !== dato.clave) {
-    dato.intentos++; cache.put('otp_' + c, JSON.stringify(dato), 600);
-    throw new Error('Clave incorrecta. Revise el correo e inténtelo de nuevo.');
+  const vig = accesoVigente_(c);
+  if (vig) return { estado: 'activo', correo: ocultarCorreo_(c), expira: vig.expira };
+  const p = personasPorCorreo_(c)[0] || null;
+  if (p && autorizaSolo_(p.codigo_acceso)) {
+    limitar_('acc_auto_' + c, 4, 3600, 'Ha pedido demasiadas claves. Espere una hora.');
+    const a = conBloqueo_(() => concederAcceso_(c, p, 'Automático (Coordinador Nacional)', null));
+    return { estado: 'activo', enviado: true, correo: ocultarCorreo_(c), expira: a.expira };
   }
-  cache.remove('otp_' + c);
-  const persona = personasPorCorreo(c)[0];
-  if (!persona) throw new Error('Este correo ya no está dado de alta.');
-  const token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
-  const expira = new Date(Date.now() + DIAS_SESION * 86400000).toISOString();
-  conBloqueo(() => {
-    const h = hoja('_sesiones');
-    const cab = cabeceras(h);
-    const fila = { token: token, codigo: persona.codigo_acceso, correo: c, creado: new Date().toISOString(), expira: expira };
-    h.getRange(h.getLastRow() + 1, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(k => aCelda(fila[k]))]);
-  });
-  cache.put('tok_' + token, persona.codigo_acceso, 21600);
-  const completa = leerTabla(TABLA_PERSONAS).find(f => String(f.codigo_acceso) === String(persona.codigo_acceso));
-  return { token: token, persona: Object.assign({}, completa) };
+  if (solicitudPendiente_(c)) return { estado: 'pendiente', correo: ocultarCorreo_(c) };
+  if (!p && !String(nombre || '').trim()) return { estado: 'desconocido' };
+  limitar_('acc_sol_' + c, 3, 3600, 'Ya ha enviado varias solicitudes. Espere a que la Coordinación responda.');
+  const sol = conBloqueo_(() => insertar_('_accesos', {
+    creado: ahoraIso_(), correo: c, codigo: p ? p.codigo_acceso : '',
+    nombre: (p && p.nombre_completo) || String(nombre || '').trim().slice(0, 120),
+    cargo: p ? (p.rol || '') + (p.subcomite && p.subcomite !== 'GENERAL' ? ' · Subcomité ' + p.subcomite : '') : String(cargo || '').trim().slice(0, 200),
+    estado: 'pendiente'
+  })[0]);
+  avisarAprobadores_(sol, !!p);
+  return { estado: 'pendiente', correo: ocultarCorreo_(c) };
 }
 
-function codigoDeToken(token) {
+function correosAprobadores_() {
+  const lista = leerColumnas_(TABLA_PERSONAS, ['codigo_acceso', 'correo']).filter(f => esCoordinacion_(f.codigo_acceso) && f.correo).map(f => normalizarCorreo_(f.correo));
+  return lista.filter((c, i) => lista.indexOf(c) === i);
+}
+
+function avisarAprobadores_(sol, registrado) {
+  const destinos = correosAprobadores_();
+  if (destinos.length === 0) return;
+  const datos = '<table style="font-size:14px;border-collapse:collapse;margin:10px 0">' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Nombre</td><td><b>' + escaparHtmlServidor_(sol.nombre || '—') + '</b></td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Correo</td><td><b>' + escaparHtmlServidor_(sol.correo) + '</b></td></tr>' +
+    '<tr><td style="padding:4px 12px 4px 0;color:#5B6B7F">Cargo</td><td>' + escaparHtmlServidor_(sol.cargo || '—') + (registrado ? '' : ' <span style="color:#C8312B">(declarado por la persona; no está dado de alta)</span>') + '</td></tr></table>';
+  const botones = registrado
+    ? '<p><a href="' + enlaceSolicitud_(sol.id, 'aprobar') + '" style="background:#1E8A4C;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Autorizar (30 días)</a> &nbsp; ' +
+      '<a href="' + enlaceSolicitud_(sol.id, 'rechazar') + '" style="color:#C8312B;font-weight:700">Rechazar</a></p>'
+    : '<p>Esta persona no tiene un cargo asignado en la plataforma. Entre en <b>Administración → Solicitudes de acceso</b>, elija su cargo y autorícela.</p>';
+  enviarCorreo_(destinos.join(','), 'Solicitud de acceso: ' + (sol.nombre || sol.correo) + ' — Plataforma CN-CPLP',
+    plantillaCorreo_('Nueva solicitud de acceso', '<p>Una persona pide entrar en la plataforma:</p>' + datos + botones +
+      '<p style="color:#5B6B7F;font-size:12px">Si la autoriza, recibirá por correo una clave de 6 cifras válida durante ' + DIAS_ACCESO + ' días.</p>'), false);
+}
+
+/** Da acceso durante 30 días y envía la clave. Debe llamarse dentro de conBloqueo_. */
+function concederAcceso_(correo, persona, aprobadoPor, idSolicitud) {
+  const c = normalizarCorreo_(correo);
+  const clave = String(Math.floor(100000 + Math.random() * 900000));
+  const expira = new Date(Date.now() + DIAS_ACCESO * 86400000).toISOString();
+  // Las claves anteriores de este correo dejan de valer.
+  actualizar_('_accesos', { estado: 'sustituido' }, [['eq', 'correo', c], ['eq', 'estado', 'aprobado']]);
+  const datos = { codigo: persona.codigo_acceso, estado: 'aprobado', clave: clave, aprobado_por: aprobadoPor, aprobado_el: ahoraIso_(), expira: expira };
+  let fila;
+  if (idSolicitud) fila = actualizar_('_accesos', datos, [['eq', 'id', idSolicitud]])[0];
+  else fila = insertar_('_accesos', Object.assign({ creado: ahoraIso_(), correo: c, nombre: persona.nombre_completo || '', cargo: persona.rol || '' }, datos))[0];
+  enviarClave_(c, persona, clave, expira, true);
+  return fila;
+}
+
+function enviarClave_(correo, persona, clave, expira, obligatorio) {
+  return enviarCorreo_(correo, 'Su clave de acceso: ' + clave + ' — Plataforma CN-CPLP',
+    plantillaCorreo_('Acceso autorizado',
+      '<p>' + (persona && persona.nombre_completo ? 'Estimado/a ' + escaparHtmlServidor_(persona.nombre_completo) + ':' : 'Estimado/a:') + '</p>' +
+      '<p>La Coordinación de la Comisión Nacional de la CPLP ha autorizado su acceso a la plataforma' + (persona && persona.rol ? ' como <b>' + escaparHtmlServidor_(persona.rol) + '</b>' : '') + '.</p>' +
+      '<p>Su clave personal es:</p>' +
+      '<p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#0A2540;margin:14px 0">' + clave + '</p>' +
+      '<p>Para entrar: abra <b>tinyurl.com/CNCPLP-GE</b>, escriba su correo (<b>' + escaparHtmlServidor_(correo) + '</b>) y esta clave.</p>' +
+      '<p style="color:#5B6B7F">La clave es válida hasta el <b>' + fechaCorta_(expira) + '</b> (' + DIAS_ACCESO + ' días). Guarde este correo. Después tendrá que pedir acceso de nuevo. No la comparta con nadie.</p>'), obligatorio);
+}
+
+function reenviarClave_(correo) {
+  const c = normalizarCorreo_(correo);
+  const vig = accesoVigente_(c);
+  if (!vig) throw new Error('Este correo no tiene un acceso autorizado en este momento.');
+  limitar_('acc_reenv_' + c, 3, 3600, 'Ya le hemos reenviado la clave varias veces. Revise también la carpeta de spam.');
+  const p = personasPorCorreo_(c)[0] || null;
+  enviarClave_(c, p, vig.clave, vig.expira, true);
+  return { enviado: true, correo: ocultarCorreo_(c) };
+}
+
+function verificarClave_(correo, clave) {
+  const c = normalizarCorreo_(correo);
+  limitar_('acc_int_' + c, 8, 900, 'Demasiados intentos. Espere 15 minutos.');
+  const vig = accesoVigente_(c);
+  if (!vig) {
+    if (solicitudPendiente_(c)) throw new Error('Su solicitud todavía no ha sido autorizada por la Coordinación.');
+    throw new Error('No tiene un acceso vigente. Pulse «Cambiar correo» y vuelva a pedir acceso.');
+  }
+  if (String(clave || '').trim() !== String(vig.clave)) throw new Error('Clave incorrecta. Use la última clave que recibió por correo.');
+  const persona = leerTabla_(TABLA_PERSONAS).find(f => String(f.codigo_acceso).toUpperCase() === String(vig.codigo).toUpperCase());
+  if (!persona || (normalizarCorreo_(persona.correo) !== c && normalizarCorreo_(persona.correo_institucional) !== c)) {
+    throw new Error('Su cargo en la plataforma ha cambiado. Pida acceso de nuevo.');
+  }
+  CacheService.getScriptCache().remove('acc_int_' + c);
+  const token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
+  conBloqueo_(() => {
+    const h = hoja_('_sesiones');
+    const cab = cabeceras_(h);
+    const fila = { token: token, codigo: persona.codigo_acceso, correo: c, creado: ahoraIso_(), expira: vig.expira };
+    h.getRange(h.getLastRow() + 1, 1, 1, cab.length).setNumberFormat('@').setValues([cab.map(k => aCelda_(fila[k]))]);
+  });
+  CacheService.getScriptCache().put(claveCacheToken_(token), persona.codigo_acceso, 21600);
+  return { token: token, persona: Object.assign({}, persona), expira: vig.expira };
+}
+
+// ---------- Gestión de accesos (Coordinación) ----------
+
+function accesosListar_(sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
+  const ahora = ahoraIso_();
+  return leerTabla_('_accesos').map(a => ({
+    id: a.id, creado: a.creado, correo: a.correo, codigo: a.codigo, nombre: a.nombre, cargo: a.cargo,
+    estado: a.estado === 'aprobado' && String(a.expira || '') <= ahora ? 'caducado' : a.estado,
+    aprobado_por: a.aprobado_por, aprobado_el: a.aprobado_el, expira: a.expira
+  })).filter(a => a.estado === 'pendiente' || a.estado === 'aprobado' || String(a.creado || '') > new Date(Date.now() - 60 * 86400000).toISOString())
+    .sort((a, b) => String(b.creado || '').localeCompare(String(a.creado || '')));
+}
+
+function accesoAprobar_(id, codigo, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
+  const sol = leerTabla_('_accesos').find(a => String(a.id) === String(id));
+  if (!sol || sol.estado !== 'pendiente') throw new Error('Esta solicitud ya no está pendiente.');
+  return aprobarSolicitud_(sol, codigo, sesion.nombre_completo || sesion.codigo_acceso);
+}
+
+function aprobarSolicitud_(sol, codigo, quien) {
+  const cod = String(codigo || sol.codigo || '').toUpperCase();
+  if (!cod) throw new Error('Elija el cargo de esta persona antes de autorizarla.');
+  const personas = leerTabla_(TABLA_PERSONAS);
+  const p = personas.find(f => String(f.codigo_acceso).toUpperCase() === cod);
+  if (!p) throw new Error('Cargo no encontrado: ' + cod);
+  const c = normalizarCorreo_(sol.correo);
+  if (normalizarCorreo_(p.correo) !== c && normalizarCorreo_(p.correo_institucional) !== c) {
+    // Se asigna el correo de la solicitud a ese cargo (y su nombre si estaba vacío).
+    const cambios = { correo: c };
+    if (!p.nombre_completo && sol.nombre) cambios.nombre_completo = sol.nombre;
+    actualizar_(TABLA_PERSONAS, cambios, [['eq', 'codigo_acceso', p.codigo_acceso]]);
+    cerrarSesionesDe_(p.codigo_acceso);
+    CacheService.getScriptCache().remove('ses_' + cod);
+    Object.assign(p, cambios);
+  }
+  const fila = concederAcceso_(c, p, quien, sol.id);
+  return { id: fila.id, estado: 'aprobado', expira: fila.expira };
+}
+
+function accesoRechazar_(id, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
+  actualizar_('_accesos', { estado: 'rechazado', aprobado_por: sesion.nombre_completo || sesion.codigo_acceso, aprobado_el: ahoraIso_() }, [['eq', 'id', id], ['eq', 'estado', 'pendiente']]);
+  return true;
+}
+
+/** Quita el acceso a un cargo: su clave deja de valer y se cierran sus sesiones. */
+function accesoRetirar_(codigo, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
+  const cod = String(codigo || '').toUpperCase();
+  if (cod === String(sesion.codigo_acceso).toUpperCase()) throw new Error('No puede retirarse el acceso a sí mismo.');
+  actualizar_('_accesos', { estado: 'retirado' }, [['eq', 'codigo', cod], ['eq', 'estado', 'aprobado']]);
+  cerrarSesionesDe_(cod);
+  return true;
+}
+
+/** La Coordinación invita a un cargo: equivale a autorizarlo y le llega su clave. */
+function invitarPersona_(codigo, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
+  const p = leerTabla_(TABLA_PERSONAS).find(f => String(f.codigo_acceso).toUpperCase() === String(codigo).toUpperCase());
+  if (!p || !p.correo) throw new Error('Esta persona no tiene correo registrado');
+  const pend = solicitudPendiente_(p.correo);
+  const fila = concederAcceso_(p.correo, p, sesion.nombre_completo || sesion.codigo_acceso, pend ? pend.id : null);
+  return { expira: fila.expira };
+}
+
+/** Página que se abre desde el enlace «Autorizar / Rechazar» del correo a la Coordinación. */
+function paginaAutorizacion_(par) {
+  const id = String(par.solicitud || ''), accion = par.accion === 'rechazar' ? 'rechazar' : 'aprobar';
+  const sol = leerTabla_('_accesos').find(a => String(a.id) === id);
+  let cuerpo;
+  if (!sol || firmaSolicitud_(id, accion) !== String(par.firma || '')) cuerpo = '<p>Enlace no válido.</p>';
+  else if (sol.estado !== 'pendiente') cuerpo = '<p>Esta solicitud ya fue tramitada (' + escaparHtmlServidor_(sol.estado) + ').</p>';
+  else cuerpo = '<p>' + (accion === 'aprobar' ? '¿Autorizar el acceso durante ' + DIAS_ACCESO + ' días a:' : '¿Rechazar la solicitud de:') + '</p>' +
+    '<p><b>' + escaparHtmlServidor_(sol.nombre || '') + '</b><br>' + escaparHtmlServidor_(sol.correo) + '<br><span style="color:#5B6B7F">' + escaparHtmlServidor_(sol.cargo || '') + '</span></p>' +
+    '<button id="b" onclick="this.disabled=true;google.script.run.withSuccessHandler(function(m){document.getElementById(\'r\').innerHTML=m;document.getElementById(\'b\').style.display=\'none\'}).withFailureHandler(function(e){document.getElementById(\'r\').textContent=e.message;}).tramitarSolicitudDesdeEnlace(\'' + id + '\',\'' + accion + '\',\'' + escaparHtmlServidor_(par.firma) + '\')" style="background:' + (accion === 'aprobar' ? '#1E8A4C' : '#C8312B') + ';color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:15px;font-weight:700;cursor:pointer">' + (accion === 'aprobar' ? 'Sí, autorizar' : 'Sí, rechazar') + '</button><div id="r" style="margin-top:16px;font-weight:600"></div>';
+  return HtmlService.createHtmlOutput('<div style="font-family:Arial,sans-serif;max-width:480px;margin:40px auto;padding:24px;border:1px solid #E3E8EF;border-radius:12px"><div style="font-size:12px;color:#5B6B7F">Comisión Nacional de la CPLP · Guinea Ecuatorial</div><h2 style="color:#0A2540;margin:6px 0 16px">Solicitud de acceso</h2>' + cuerpo + '</div>')
+    .setTitle('Solicitud de acceso — CN-CPLP').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function tramitarSolicitudDesdeEnlace(id, accion, firma) {
+  if (firmaSolicitud_(String(id), accion) !== String(firma)) throw new Error('Enlace no válido.');
+  return conBloqueo_(() => {
+    const sol = leerTabla_('_accesos').find(a => String(a.id) === String(id));
+    if (!sol || sol.estado !== 'pendiente') return 'Esta solicitud ya fue tramitada.';
+    if (accion === 'rechazar') {
+      actualizar_('_accesos', { estado: 'rechazado', aprobado_por: 'Coordinación (enlace del correo)', aprobado_el: ahoraIso_() }, [['eq', 'id', sol.id]]);
+      return 'Solicitud rechazada.';
+    }
+    const r = aprobarSolicitud_(sol, null, 'Coordinación (enlace del correo)');
+    return '✅ Acceso autorizado hasta el ' + fechaCorta_(r.expira) + '. La persona ya ha recibido su clave por correo.';
+  });
+}
+
+// ---------- Sesiones ----------
+
+function generacionSesiones_() { return PropertiesService.getScriptProperties().getProperty('GEN_SESIONES') || '1'; }
+function claveCacheToken_(token) { return 'tok' + generacionSesiones_() + '_' + token; }
+
+function cerrarSesionesDe_(codigo) {
+  const cod = String(codigo || '').toUpperCase();
+  const h = hoja_('_sesiones');
+  leerTabla_('_sesiones').filter(f => String(f.codigo).toUpperCase() === cod).sort((a, b) => b.__fila - a.__fila).forEach(f => h.deleteRow(f.__fila));
+  const props = PropertiesService.getScriptProperties();   // invalida todas las sesiones guardadas en caché
+  props.setProperty('GEN_SESIONES', String(Number(generacionSesiones_()) + 1));
+}
+
+function codigoDeToken_(token) {
   const cache = CacheService.getScriptCache();
-  const enCache = cache.get('tok_' + token);
+  const enCache = cache.get(claveCacheToken_(token));
   if (enCache) return enCache;
-  const fila = leerTabla('_sesiones').find(f => f.token === token);
-  if (!fila || (fila.expira && fila.expira < new Date().toISOString())) return null;
-  cache.put('tok_' + token, fila.codigo, 21600);
+  const fila = leerTabla_('_sesiones').find(f => f.token === token);
+  if (!fila || !fila.expira || fila.expira < ahoraIso_()) return null;
+  cache.put(claveCacheToken_(token), fila.codigo, 21600);
   return fila.codigo;
 }
 
-function cerrarSesionServidor(token) {
+function cerrarSesionServidor_(token) {
   if (!token) return true;
-  CacheService.getScriptCache().remove('tok_' + token);
-  conBloqueo(() => {
-    const h = hoja('_sesiones');
-    leerTabla('_sesiones').filter(f => f.token === token).sort((a, b) => b.__fila - a.__fila).forEach(f => h.deleteRow(f.__fila));
+  CacheService.getScriptCache().remove(claveCacheToken_(token));
+  conBloqueo_(() => {
+    const h = hoja_('_sesiones');
+    leerTabla_('_sesiones').filter(f => f.token === token).sort((a, b) => b.__fila - a.__fila).forEach(f => h.deleteRow(f.__fila));
   });
   return true;
 }
 
 // ---------- Correos ----------
 
-function escaparHtmlServidor(t) {
+function escaparHtmlServidor_(t) {
   return String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-function urlPlataforma() {
+function urlPlataforma_() {
   try { return ScriptApp.getService().getUrl() || 'https://tinyurl.com/CNCPLP-GE'; } catch (e) { return 'https://tinyurl.com/CNCPLP-GE'; }
 }
 
-function plantillaCorreo(titulo, cuerpoHtml) {
+function plantillaCorreo_(titulo, cuerpoHtml) {
   return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;border:1px solid #E3E8EF;border-radius:10px;overflow:hidden">' +
     '<div style="background:#0A2540;color:#fff;padding:18px 22px"><div style="font-size:12px;opacity:.75">Comisión Nacional de la CPLP · Guinea Ecuatorial</div>' +
-    '<div style="font-size:19px;font-weight:700;margin-top:4px">' + escaparHtmlServidor(titulo) + '</div></div>' +
+    '<div style="font-size:19px;font-weight:700;margin-top:4px">' + escaparHtmlServidor_(titulo) + '</div></div>' +
     '<div style="height:4px;background:linear-gradient(90deg,#1E8A4C 33%,#fff 33%,#fff 66%,#C8312B 66%)"></div>' +
     '<div style="padding:20px 22px;font-size:14px;line-height:1.55;color:#0f1c2d">' + cuerpoHtml +
     '<p style="margin-top:22px"><a href="https://tinyurl.com/CNCPLP-GE" style="background:#0A2540;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:700">Abrir la plataforma</a></p></div>' +
@@ -1031,7 +1252,7 @@ function plantillaCorreo(titulo, cuerpoHtml) {
 }
 
 /** Envía un correo si queda cuota diaria (Gmail gratuito: unos 100 al día). */
-function enviarCorreo(para, asunto, html, obligatorio) {
+function enviarCorreo_(para, asunto, html, obligatorio) {
   try {
     const restante = MailApp.getRemainingDailyQuota();
     if (restante < (obligatorio ? 1 : 15)) { console.warn('Sin cuota de correo para: ' + asunto); if (obligatorio) throw new Error('Se ha agotado el cupo diario de correos de Google. Inténtelo mañana.'); return false; }
@@ -1043,26 +1264,13 @@ function enviarCorreo(para, asunto, html, obligatorio) {
   }
 }
 
-function correosDeGrupos(grupos) {
-  const personas = leerTabla(TABLA_PERSONAS).filter(p => p.correo);
+function correosDeGrupos_(grupos) {
+  const personas = leerTabla_(TABLA_PERSONAS).filter(p => p.correo);
   const lista = personas.filter(p => {
     const c = String(p.codigo_acceso || '').toUpperCase();
     return grupos.some(g => g === String(p.subcomite || '') || (g === 'ML' && c.indexOf('ML-') === 0) || (g === 'CS' && c.indexOf('CS-') === 0));
-  }).map(p => normalizarCorreo(p.correo));
+  }).map(p => normalizarCorreo_(p.correo));
   return lista.filter((c, i) => c && lista.indexOf(c) === i);
-}
-
-function invitarPersona(codigo, sesion) {
-  if (!esCoordinacion(sesion.codigo_acceso)) throw new Error('Solo la coordinación');
-  const p = leerTabla(TABLA_PERSONAS).find(f => String(f.codigo_acceso).toUpperCase() === String(codigo).toUpperCase());
-  if (!p || !p.correo) throw new Error('Esta persona no tiene correo registrado');
-  enviarCorreo(p.correo, 'Invitación a la Plataforma de la Comisión Nacional de la CPLP',
-    plantillaCorreo('Invitación a la plataforma',
-      '<p>' + (p.nombre_completo ? 'Estimado/a ' + escaparHtmlServidor(p.nombre_completo) : 'Estimado/a') + ':</p>' +
-      '<p>La Coordinación de la Comisión Nacional de la CPLP le ha dado de alta en la plataforma de coordinación como <b>' + escaparHtmlServidor(p.rol || '') + '</b>.</p>' +
-      '<p>Para entrar, abra el enlace, escriba este correo (<b>' + escaparHtmlServidor(p.correo) + '</b>) y le enviaremos una clave de 6 cifras. No necesita contraseña.</p>' +
-      '<p>Enlace: <b>tinyurl.com/CNCPLP-GE</b></p>'), true);
-  return true;
 }
 
 // ---------- Bandeja CPLP (correo entrante) ----------
@@ -1072,7 +1280,7 @@ function importarCorreoCPLP() {
   const hilos = GmailApp.search('in:inbox -label:Plataforma-importado newer_than:60d', 0, 25);
   let nuevos = 0;
   const yaIds = {};
-  leerColumnas('bandeja', ['gmail_id']).forEach(f => { yaIds[f.gmail_id] = true; });
+  leerColumnas_('bandeja', ['gmail_id']).forEach(f => { yaIds[f.gmail_id] = true; });
   hilos.forEach(hilo => {
     hilo.getMessages().forEach(m => {
       const de = m.getFrom();
@@ -1082,10 +1290,10 @@ function importarCorreoCPLP() {
       m.getAttachments({ includeInlineImages: false }).forEach(a => {
         if (a.getSize() > 25 * 1024 * 1024) return;
         const ruta = 'bandeja/' + m.getId() + '/' + a.getName().replace(/[\\/]/g, '_');
-        const archivo = crearArchivoPublico(ruta, a.copyBlob());
-        adjuntos.push({ nombre: a.getName(), url: urlPublicaDrive(archivo) });
+        const archivo = crearArchivoPublico_(ruta, a.copyBlob());
+        adjuntos.push({ nombre: a.getName(), url: urlPublicaDrive_(archivo) });
       });
-      conBloqueo(() => insertar('bandeja', {
+      conBloqueo_(() => insertar_('bandeja', {
         gmail_id: m.getId(), fecha: m.getDate().toISOString(), remitente: de, asunto: m.getSubject() || '(sin asunto)',
         cuerpo: (m.getPlainBody() || '').substring(0, 30000), adjuntos: JSON.stringify(adjuntos), estado: 'sin_repartir'
       }));
@@ -1094,47 +1302,47 @@ function importarCorreoCPLP() {
     hilo.addLabel(etiqueta);
   });
   if (nuevos > 0) {
-    const coord = leerTabla(TABLA_PERSONAS).filter(p => p.correo && veTodo(p.codigo_acceso)).map(p => p.correo);
-    if (coord.length) enviarCorreo(coord.join(','), 'Bandeja CPLP: ' + nuevos + ' correo(s) nuevo(s) por repartir',
-      plantillaCorreo('Nuevos correos en la Bandeja CPLP', '<p>Han llegado <b>' + nuevos + '</b> correo(s) nuevo(s) del Secretariado Ejecutivo y otros remitentes de la CPLP. Entre en la plataforma para repartirlos a los subcomités.</p>'));
+    const coord = leerTabla_(TABLA_PERSONAS).filter(p => p.correo && veTodo_(p.codigo_acceso)).map(p => p.correo);
+    if (coord.length) enviarCorreo_(coord.join(','), 'Bandeja CPLP: ' + nuevos + ' correo(s) nuevo(s) por repartir',
+      plantillaCorreo_('Nuevos correos en la Bandeja CPLP', '<p>Han llegado <b>' + nuevos + '</b> correo(s) nuevo(s) del Secretariado Ejecutivo y otros remitentes de la CPLP. Entre en la plataforma para repartirlos a los subcomités.</p>'));
   }
   return { nuevos: nuevos };
 }
 
-function bandejaRepartir(id, asignado, plazo, notas, sesion) {
-  if (!esCoordinacion(sesion.codigo_acceso)) throw new Error('Solo la coordinación puede repartir');
+function bandejaRepartir_(id, asignado, plazo, notas, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación puede repartir');
   const grupos = (Array.isArray(asignado) ? asignado : String(asignado || '').split(',')).filter(Boolean);
-  const r = actualizar('bandeja', { asignado_a: grupos.join(','), plazo: plazo || '', notas: notas || '', estado: 'repartido',
+  const r = actualizar_('bandeja', { asignado_a: grupos.join(','), plazo: plazo || '', notas: notas || '', estado: 'repartido',
     repartido_por: sesion.nombre_completo || sesion.codigo_acceso, repartido_el: new Date().toISOString() }, [['eq', 'id', id]], sesion)[0];
-  const destinos = correosDeGrupos(grupos);
+  const destinos = correosDeGrupos_(grupos);
   if (destinos.length && r) {
-    enviarCorreo(destinos.join(','), 'CPLP — asunto asignado a su subcomité: ' + r.asunto,
-      plantillaCorreo('Nuevo asunto de la CPLP para su subcomité',
-        '<p>La Coordinación le ha asignado el siguiente asunto:</p><p style="font-size:15px"><b>' + escaparHtmlServidor(r.asunto) + '</b></p>' +
-        (plazo ? '<p>Plazo de respuesta: <b>' + escaparHtmlServidor(plazo) + '</b></p>' : '') +
-        (notas ? '<p>Indicaciones: ' + escaparHtmlServidor(notas) + '</p>' : '') +
+    enviarCorreo_(destinos.join(','), 'CPLP — asunto asignado a su subcomité: ' + r.asunto,
+      plantillaCorreo_('Nuevo asunto de la CPLP para su subcomité',
+        '<p>La Coordinación le ha asignado el siguiente asunto:</p><p style="font-size:15px"><b>' + escaparHtmlServidor_(r.asunto) + '</b></p>' +
+        (plazo ? '<p>Plazo de respuesta: <b>' + escaparHtmlServidor_(plazo) + '</b></p>' : '') +
+        (notas ? '<p>Indicaciones: ' + escaparHtmlServidor_(notas) + '</p>' : '') +
         '<p>Consulte el correo completo y sus adjuntos en la Bandeja CPLP de la plataforma.</p>'));
   }
   return r;
 }
 
-function bandejaEstado(id, estado, notas, sesion) {
-  const fila = leerTabla('bandeja').find(f => String(f.id) === String(id));
+function bandejaEstado_(id, estado, notas, sesion) {
+  const fila = leerTabla_('bandeja').find(f => String(f.id) === String(id));
   if (!fila) throw new Error('No encontrado');
-  if (filtrarVisibles('bandeja', [fila], sesion).length === 0) throw new Error('No tiene acceso a este asunto');
+  if (filtrarVisibles_('bandeja', [fila], sesion).length === 0) throw new Error('No tiene acceso a este asunto');
   const cambios = { estado: estado };
   if (notas) cambios.notas = (fila.notas ? fila.notas + '\n' : '') + '[' + (sesion.nombre_completo || sesion.codigo_acceso) + '] ' + notas;
-  return actualizar('bandeja', cambios, [['eq', 'id', id]], sesion)[0];
+  return actualizar_('bandeja', cambios, [['eq', 'id', id]], sesion)[0];
 }
 
-function avisarEquipoProyecto(id, nuevos, sesion) {
-  const pr = leerTabla('proyectos').find(f => String(f.id) === String(id));
+function avisarEquipoProyecto_(id, nuevos, sesion) {
+  const pr = leerTabla_('proyectos').find(f => String(f.id) === String(id));
   if (!pr) return false;
-  const personas = leerTabla(TABLA_PERSONAS).filter(p => p.correo && nuevos.map(String).indexOf(String(p.codigo_acceso)) !== -1);
+  const personas = leerTabla_(TABLA_PERSONAS).filter(p => p.correo && nuevos.map(String).indexOf(String(p.codigo_acceso)) !== -1);
   if (!personas.length) return false;
-  enviarCorreo(personas.map(p => p.correo).join(','), 'Le han incluido en el equipo de redacción: ' + pr.titulo,
-    plantillaCorreo('Equipo de redacción de un proyecto CPLP',
-      '<p>' + escaparHtmlServidor(sesion.nombre_completo || '') + ' le ha incluido en el equipo que redacta:</p><p style="font-size:15px"><b>' + escaparHtmlServidor(pr.titulo || '') + '</b></p>' +
+  enviarCorreo_(personas.map(p => p.correo).join(','), 'Le han incluido en el equipo de redacción: ' + pr.titulo,
+    plantillaCorreo_('Equipo de redacción de un proyecto CPLP',
+      '<p>' + escaparHtmlServidor_(sesion.nombre_completo || '') + ' le ha incluido en el equipo que redacta:</p><p style="font-size:15px"><b>' + escaparHtmlServidor_(pr.titulo || '') + '</b></p>' +
       '<p>Entre en la pestaña «Proyectos y actividades» de la plataforma para trabajar en la propuesta, sus documentos y su grupo de mensajes.</p>'));
   return true;
 }
@@ -1142,33 +1350,35 @@ function avisarEquipoProyecto(id, nuevos, sesion) {
 // ---------- Instalación de la versión 2 ----------
 
 function instalarVersion2() {
+  soloEditor_();
   instalar();
-  Object.keys(ESQUEMAS).forEach(t => hoja(t));
+  Object.keys(ESQUEMAS).forEach(t => hoja_(t));
   // Cargos: Embajador Adjunto y los dos Coordinadores (antes Puntos Focales Nacionales).
-  const personas = leerTabla(TABLA_PERSONAS);
-  const h = hoja(TABLA_PERSONAS);
-  const cab = cabeceras(h);
+  const personas = leerTabla_(TABLA_PERSONAS);
+  const h = hoja_(TABLA_PERSONAS);
+  const cab = cabeceras_(h);
   personas.forEach(p => {
     const c = String(p.codigo_acceso || '').toUpperCase();
     if (c.indexOf('PFN-') === 0 && /punto focal nacional/i.test(String(p.rol || ''))) {
       h.getRange(p.__fila, cab.indexOf('rol') + 1).setNumberFormat('@').setValue('Coordinador/a de la Comisión Nacional');
     }
-    if (p.correo) h.getRange(p.__fila, cab.indexOf('correo') + 1).setNumberFormat('@').setValue(normalizarCorreo(p.correo));
+    if (p.correo) h.getRange(p.__fila, cab.indexOf('correo') + 1).setNumberFormat('@').setValue(normalizarCorreo_(p.correo));
   });
   if (!personas.some(p => String(p.codigo_acceso).toUpperCase() === 'EA-001')) {
-    insertar(TABLA_PERSONAS, { codigo_acceso: 'EA-001', rol: 'Embajador Adjunto', subcomite: 'GENERAL' });
+    insertar_(TABLA_PERSONAS, { codigo_acceso: 'EA-001', rol: 'Embajador Adjunto', subcomite: 'GENERAL' });
   }
-  if (leerTabla('paises').length === 0) sembrarPaises();
+  if (leerTabla_('paises').length === 0) sembrarPaises();
   // Revisión automática del correo cada 15 minutos.
   const yaHay = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'importarCorreoCPLP');
   if (!yaHay) ScriptApp.newTrigger('importarCorreoCPLP').timeBased().everyMinutes(15).create();
   Logger.log('✅ VERSIÓN 2 INSTALADA. Correos que quedan hoy: ' + MailApp.getRemainingDailyQuota());
-  const sinCorreo = leerTabla(TABLA_PERSONAS).filter(p => !p.correo).length;
+  const sinCorreo = leerTabla_(TABLA_PERSONAS).filter(p => !p.correo).length;
   Logger.log('Cargos sin correo asignado todavía: ' + sinCorreo + ' (asígnelos en la pestaña Administración).');
 }
 
 function sembrarPaises() {
-  PAISES_CPLP.forEach((p, i) => insertar('paises', {
+  soloEditor_();
+  PAISES_CPLP.forEach((p, i) => insertar_('paises', {
     codigo: p.codigo, orden: i + 1, nombre: p.nombre, nombre_pt: p.nombre_pt, bandera: p.bandera, capital: p.capital,
     datos: JSON.stringify(p.datos), actualizado: '2026-12-16'
   }));
@@ -1242,3 +1452,30 @@ const PAISES_CPLP = [
     cultura: 'El tais, tejido tradicional inscrito en la lista de patrimonio inmaterial de la UNESCO que requiere salvaguardia urgente; las casas sagradas (uma lulik) y la tradición oral.' } }
 ];
 const CPLP_INFO = { secretaria: 'Maria de Fátima Jardim (Angola)', presidencia: 'Timor Oriental (presidencia de turno)', sede: 'Lisboa', fundacion: '17 de julio de 1996' };
+
+
+/**
+ * VERSIÓN 3 — Acceso autorizado por la Coordinación, con clave válida un mes.
+ * Ejecutar UNA VEZ: anula todas las claves y sesiones anteriores.
+ */
+function instalarAccesoMensual() {
+  soloEditor_();
+  hoja_('_accesos');
+  const h = hoja_('_sesiones');
+  if (h.getLastRow() > 1) h.deleteRows(2, h.getLastRow() - 1);
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('GEN_SESIONES', String(Number(generacionSesiones_()) + 1));
+  secretoAccesos_();
+  const ha = hoja_('_accesos');
+  if (ha.getLastRow() > 1) ha.getRange(2, ha.getRange(1, 1, 1, ha.getLastColumn()).getValues()[0].indexOf('estado') + 1, ha.getLastRow() - 1, 1).setValue('anulado');
+  Logger.log('✅ ACCESO MENSUAL INSTALADO. Todas las claves y sesiones anteriores han quedado anuladas.');
+  Logger.log('Aprobadores (reciben las solicitudes): ' + (correosAprobadores_().join(', ') || 'ninguno con correo'));
+}
+
+/** Las funciones de mantenimiento solo pueden ejecutarse desde el editor de Apps Script. */
+function soloEditor_() {
+  let activo = '';
+  try { activo = Session.getActiveUser().getEmail(); } catch (e) {}
+  const dueno = Session.getEffectiveUser().getEmail();
+  if (!activo || activo !== dueno) throw new Error('Solo puede ejecutarse desde el editor de Apps Script.');
+}
