@@ -459,6 +459,9 @@
   .punto-no-leido { width: 7px; height: 7px; border-radius: 50%; background: var(--rojo-ge); flex-shrink: 0; margin-top: 5px; }
 
   .ventana-chat { display: flex; flex-direction: column; }
+  .btn-meet { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 5px 11px; border-radius: 6px; border: 1px solid #1a73e8; color: #1a73e8; background: #fff; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .btn-meet:hover { background: #e8f0fe; }
+  .chat-header .btn-meet { margin-top: 0; }
   .chat-header { padding: 13px 18px; border-bottom: 1px solid var(--gris-linea); display: flex; align-items: center; gap: 12px; }
   .chat-header .nombre-chat-grande { font-size: 14px; font-weight: 600; }
   .chat-header .estado { font-size: 11.5px; color: var(--gris-texto); }
@@ -1117,6 +1120,7 @@
               <div class="nombre-chat-grande" id="nombre-grupo-chat" data-i18n="mensajeria.seleccioneGrupo">Seleccione un grupo</div>
               <div class="estado" id="estado-grupo-chat"></div>
             </div>
+            <button type="button" class="btn-meet" id="btn-videollamada-grupo" onclick="iniciarVideollamadaGrupo()" style="margin-left:auto;display:none;" data-i18n-title="mensajeria.videollamadaTitulo" title="Iniciar videollamada de Google Meet con este grupo">🎥 <span data-i18n="mensajeria.videollamada">Videollamada</span></button>
           </div>
           <div class="mensajes-cuerpo" id="mensajes-cuerpo">
             <div style="text-align:center;color:var(--gris-texto);padding:24px;" data-i18n="mensajeria.seleccioneGrupoTexto">Seleccione un grupo de la izquierda para ver los mensajes.</div>
@@ -1175,6 +1179,16 @@
         <label data-i18n="calendario.fechaLabel">Fecha</label>
         <input type="date" id="reunion-fecha">
       </div>
+      <div class="campo-form" style="display:flex;gap:10px;">
+        <div style="flex:1;">
+          <label data-i18n="calendario.horaInicio">Hora de inicio</label>
+          <input type="time" id="reunion-hora" value="10:00">
+        </div>
+        <div style="flex:1;">
+          <label data-i18n="calendario.horaFin">Hora de fin</label>
+          <input type="time" id="reunion-hora-fin" value="11:00">
+        </div>
+      </div>
       <div class="campo-form">
         <label data-i18n="calendario.subcomiteLabel">Subcomité (opcional)</label>
         <select id="reunion-subcomite" style="width:100%;padding:10px 13px;border:1px solid var(--gris-linea);border-radius:7px;font-size:13.5px;font-family:inherit;background:var(--hueso);">
@@ -1184,6 +1198,17 @@
       <div class="campo-form">
         <label data-i18n="calendario.descripcionLabel">Descripción (opcional)</label>
         <input type="text" id="reunion-descripcion" data-i18n-placeholder="calendario.descripcionPlaceholder" placeholder="Detalles de la reunión">
+      </div>
+      <div class="campo-form" style="background:var(--hueso);border:1px solid var(--gris-linea);border-radius:8px;padding:10px 12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;font-weight:600;">
+          <input type="checkbox" id="reunion-videollamada" checked style="width:auto;margin:0;">
+          <span data-i18n="calendario.crearMeet">Videollamada con Google Meet</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:8px 0 0;font-weight:400;font-size:12.5px;">
+          <input type="checkbox" id="reunion-invitar" checked style="width:auto;margin:0;">
+          <span data-i18n="calendario.invitarCorreo">Enviar invitación por correo a los miembros</span>
+        </label>
+        <div id="reunion-meet-actual" style="display:none;margin-top:8px;font-size:12.5px;"></div>
       </div>
       <div id="error-reunion" style="display:none;color:#D32B1E;font-size:13px;margin:-8px 0 12px;font-weight:600;"></div>
       <div style="display:flex;gap:10px;">
@@ -1401,9 +1426,116 @@
 </main>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-  // ============ CONEXIÓN A LA BASE DE DATOS (SUPABASE) ============
+  // ============ CONEXIÓN CON EL SERVIDOR DE GOOGLE (sustituye a Supabase) ============
+  // Si la plataforma se abre desde el enlace de Google Apps Script, NO hace falta tocar nada.
+  // Solo si se quiere seguir abriendo también desde Netlify (cplp-ge.netlify.app), pegue aquí
+  // la dirección de la implementación de Apps Script (termina en /exec):
+  const URL_SERVIDOR_GOOGLE = 'https://script.google.com/macros/s/AKfycbxAposs6KIpRXL9wfdbh09Qlq__TmN7qEyaHchOQnuOMcNStb7veBeeBpngD9SHLqh4ww/exec';
+
+  (function () {
+    const EN_GOOGLE = (typeof google !== 'undefined') && google.script && google.script.run;
+    window.PLATAFORMA_EN_GOOGLE = !!EN_GOOGLE;
+    const MAX_MB = 25;
+
+    function codigoSesion() {
+      try {
+        const s = JSON.parse(localStorage.getItem('cnCplpSesion') || 'null');
+        return (s && s.codigo_acceso) || null;
+      } catch (e) { return null; }
+    }
+
+    function llamarServidor(peticion) {
+      peticion.sesion = codigoSesion();
+      const cuerpo = JSON.stringify(peticion);
+      if (EN_GOOGLE) {
+        return new Promise(function (resolver) {
+          google.script.run
+            .withSuccessHandler(function (texto) {
+              try { resolver(JSON.parse(texto)); }
+              catch (e) { resolver({ data: null, error: { message: 'Respuesta no válida del servidor' } }); }
+            })
+            .withFailureHandler(function (e) {
+              resolver({ data: null, error: { message: String((e && e.message) || e) } });
+            })
+            .api(cuerpo);
+        });
+      }
+      if (!URL_SERVIDOR_GOOGLE) {
+        return Promise.resolve({ data: null, error: { message: 'Falta configurar URL_SERVIDOR_GOOGLE' } });
+      }
+      return fetch(URL_SERVIDOR_GOOGLE, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: cuerpo
+      }).then(function (r) { return r.json(); })
+        .catch(function (e) { return { data: null, error: { message: String(e) } }; });
+    }
+    window.llamarServidor = llamarServidor;
+
+    // Imita la forma de trabajar de Supabase: db.from('tabla').select().eq()...
+    class Consulta {
+      constructor(tabla) { this.p = { op: 'select', tabla: tabla, columnas: '*', filtros: [], orden: [] }; }
+      select(columnas) {
+        if (this.p.op === 'select') this.p.columnas = columnas || '*';
+        else this.p.devolver = true;
+        return this;
+      }
+      insert(valores) { this.p.op = 'insert'; this.p.valores = valores; return this; }
+      update(valores) { this.p.op = 'update'; this.p.valores = valores; return this; }
+      delete() { this.p.op = 'delete'; return this; }
+      eq(c, v) { this.p.filtros.push(['eq', c, v]); return this; }
+      neq(c, v) { this.p.filtros.push(['neq', c, v]); return this; }
+      gt(c, v) { this.p.filtros.push(['gt', c, v]); return this; }
+      gte(c, v) { this.p.filtros.push(['gte', c, v]); return this; }
+      lt(c, v) { this.p.filtros.push(['lt', c, v]); return this; }
+      lte(c, v) { this.p.filtros.push(['lte', c, v]); return this; }
+      like(c, v) { this.p.filtros.push(['like', c, v]); return this; }
+      ilike(c, v) { this.p.filtros.push(['ilike', c, v]); return this; }
+      in(c, v) { this.p.filtros.push(['in', c, v]); return this; }
+      order(c, opciones) { this.p.orden.push({ columna: c, ascendente: !(opciones && opciones.ascending === false) }); return this; }
+      limit(n) { this.p.limite = n; return this; }
+      maybeSingle() { this.p.unico = 'maybe'; return this; }
+      single() { this.p.unico = 'single'; return this; }
+      then(ok, ko) { return llamarServidor(this.p).then(ok, ko); }
+    }
+
+    const urlsSubidas = {};
+    function leerBase64(archivo) {
+      return new Promise(function (resolver, rechazar) {
+        const lector = new FileReader();
+        lector.onload = function () { resolver(String(lector.result).split(',')[1] || ''); };
+        lector.onerror = function () { rechazar(lector.error); };
+        lector.readAsDataURL(archivo);
+      });
+    }
+
+    const almacen = {
+      from: function () {
+        return {
+          upload: async function (ruta, archivo) {
+            if (archivo.size > MAX_MB * 1024 * 1024) {
+              alert('El archivo supera ' + MAX_MB + ' MB. Redúzcalo o divídalo antes de subirlo.');
+              return { data: null, error: { message: 'Archivo demasiado grande' } };
+            }
+            const base64 = await leerBase64(archivo);
+            const r = await llamarServidor({ op: 'subir', ruta: ruta, nombre: archivo.name, tipo: archivo.type, base64: base64 });
+            if (!r.error && r.data) urlsSubidas[ruta] = r.data.publicUrl;
+            return { data: r.data ? { path: ruta } : null, error: r.error };
+          },
+          getPublicUrl: function (ruta) { return { data: { publicUrl: urlsSubidas[ruta] || '' } }; },
+          remove: function (rutas) { return llamarServidor({ op: 'borrarArchivos', rutas: rutas }); }
+        };
+      }
+    };
+
+    window.supabase = {
+      createClient: function () { return { from: function (t) { return new Consulta(t); }, storage: almacen }; }
+    };
+  })();
+</script>
+<script>
+  // ============ CONEXIÓN A LA BASE DE DATOS (ahora en Google; ver arriba) ============
   const SUPABASE_URL = 'https://nxzyhxkzjrigzcwmvcqe.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_7cb11OB3DqcnALGeQ5LIGg_SrUGj4x7';
   const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -2228,6 +2360,7 @@
     if (typeof construirListaCarpetas === 'function') construirListaCarpetas();
     if (typeof construirListaGruposChat === 'function') construirListaGruposChat();
     if (typeof cargarDocumentosBaseJuridica === 'function') cargarDocumentosBaseJuridica();
+    if (typeof recargarDatosTrasEntrar === 'function') recargarDatosTrasEntrar();
   }
 
   function mostrarErrorCodigo(mensaje) {
@@ -2454,6 +2587,14 @@
 
   function cerrarSesion() {
     try { localStorage.removeItem(CLAVE_SESION); } catch (e) {}
+    if (window.PLATAFORMA_EN_GOOGLE) {
+      usuarioActual = null;
+      document.getElementById('app-completa').style.display = 'none';
+      document.getElementById('pantalla-acceso').style.display = '';
+      document.getElementById('input-codigo').value = '';
+      volverCodigo();
+      return;
+    }
     location.reload();
   }
 
@@ -2601,7 +2742,7 @@
       const adjunto = m.archivo_url
         ? `<a class="adjunto-msg" href="${m.archivo_url}" target="_blank" rel="noopener" style="text-decoration:none;display:block;">📄 ${escaparHtml(m.archivo_nombre || 'Documento adjunto')}</a>`
         : '';
-      const textoMsg = m.contenido ? `<div class="texto-burbuja">${escaparHtml(m.contenido)}</div>` : '';
+      const textoMsg = m.contenido ? `<div class="texto-burbuja">${enlazarTexto(escaparHtml(m.contenido))}</div>` : '';
       // Al ser grupos con varias personas, se muestra siempre el nombre de quien envía, también en los mensajes propios.
       const nombreAutor = esPropio ? t('comun.usted') : (m.remitente_nombre || t('comun.usuario'));
       const autor = `<div class="autor">${escaparHtml(nombreAutor)}${m.remitente_rol ? ' · ' + escaparHtml(m.remitente_rol) : ''}</div>`;
@@ -2659,6 +2800,7 @@
     document.getElementById('avatar-grupo-chat').textContent = (nombresGruposChat[clave] || clave).charAt(0);
     document.getElementById('mensajes-cuerpo').innerHTML = '<div style="text-align:center;color:var(--gris-texto);padding:24px;">' + t('mensajeria.cargandoMensajes') + '</div>';
     document.getElementById('input-texto-mensaje').disabled = false;
+    document.getElementById('btn-videollamada-grupo').style.display = 'inline-flex';
     quitarArchivoMensaje();
     cargarMensajesGrupo(clave, false);
 
@@ -2667,7 +2809,7 @@
       if (grupoActualChat && document.getElementById('vista-mensajes').classList.contains('activa')) {
         cargarMensajesGrupo(grupoActualChat, true);
       }
-    }, 4000);
+    }, 7000);
   }
 
   function elegirArchivoMensaje() {
@@ -3601,7 +3743,7 @@
         ? 'background-image:url(\'' + p.autor_foto_url.replace(/'/g, "\\'") + '\');background-size:cover;background-position:center;'
         : '';
       const avatarHtml = '<div class="avatar" style="width:34px;height:34px;font-size:11.5px;' + estiloAvatar + '">' + (p.autor_foto_url ? '' : iniciales(p.autor_nombre)) + '</div>';
-      const textoHtml = p.texto ? '<div class="post-texto">' + escaparHtml(p.texto) + '</div>' : '';
+      const textoHtml = p.texto ? '<div class="post-texto">' + enlazarTexto(escaparHtml(p.texto)) + '</div>' : '';
       const adjuntoHtml = p.archivo_url
         ? '<a href="' + p.archivo_url + '" target="_blank" rel="noopener" style="display:block;margin-bottom:11px;"><img src="' + p.archivo_url + '" alt="' + escaparHtml(p.archivo_nombre || t('muro.imagen')) + '" style="max-width:100%;max-height:420px;border-radius:8px;display:block;"></a>'
         : '';
@@ -3792,10 +3934,13 @@
     cont.innerHTML = proximas.map(r => {
       const f = parsearFecha(r.fecha);
       const nombreSub = r.subcomite ? nombreCompletoSubcomite(r.subcomite) : t('calendario.general');
-      const detalle = nombreSub + (r.descripcion ? ' · ' + r.descripcion : '');
+      const detalle = (r.hora ? r.hora + ' · ' : '') + nombreSub + (r.descripcion ? ' · ' + r.descripcion : '');
+      const botonMeet = r.meet_link
+        ? '<a href="' + r.meet_link + '" target="_blank" rel="noopener" onclick="event.stopPropagation();" class="btn-meet">🎥 ' + escaparHtml(t('calendario.unirseCorto')) + '</a>'
+        : '';
       return '<div class="evento-item" style="cursor:pointer;" onclick="abrirModalReunion(' + r.id + ')" title="' + t('calendario.editarEliminarTitulo') + '">' +
         '<div class="fecha-evento"><div class="dia-num">' + String(f.dia).padStart(2, '0') + '</div><div class="mes-abr">' + nombresMesAbrActual()[f.mes] + '</div></div>' +
-        '<div class="evento-info"><div class="titulo-evento">' + escaparHtml(r.titulo) + '</div><div class="detalle-evento">' + escaparHtml(detalle) + '</div></div>' +
+        '<div class="evento-info"><div class="titulo-evento">' + escaparHtml(r.titulo) + '</div><div class="detalle-evento">' + escaparHtml(detalle) + '</div>' + botonMeet + '</div>' +
         '</div>';
     }).join('');
   }
@@ -3814,7 +3959,7 @@
   }
 
   async function cargarReuniones() {
-    const { data, error } = await db.from('reuniones').select('*').order('fecha', { ascending: true });
+    const { data, error } = await db.from('reuniones').select('*').order('fecha', { ascending: true }).order('hora', { ascending: true });
     if (error) { console.error(error); return; }
     reunionesCache = data || [];
     construirEventosPorMes();
@@ -3858,11 +4003,27 @@
       document.getElementById('reunion-fecha').value = r.fecha || '';
       document.getElementById('reunion-subcomite').value = r.subcomite || '';
       document.getElementById('reunion-descripcion').value = r.descripcion || '';
+      document.getElementById('reunion-hora').value = r.hora || '10:00';
+      document.getElementById('reunion-hora-fin').value = r.hora_fin || '11:00';
+      document.getElementById('reunion-videollamada').checked = r.videollamada === 'si';
+      document.getElementById('reunion-invitar').checked = r.invitar === 'si';
+      const cajaMeet = document.getElementById('reunion-meet-actual');
+      if (r.meet_link) {
+        cajaMeet.innerHTML = '🎥 <a href="' + r.meet_link + '" target="_blank" rel="noopener" style="font-weight:600;">' + escaparHtml(t('calendario.unirseMeet')) + '</a>';
+        cajaMeet.style.display = 'block';
+      } else {
+        cajaMeet.style.display = 'none';
+      }
     } else {
       document.getElementById('reunion-titulo').value = '';
       document.getElementById('reunion-fecha').value = '';
       document.getElementById('reunion-subcomite').value = '';
       document.getElementById('reunion-descripcion').value = '';
+      document.getElementById('reunion-hora').value = '10:00';
+      document.getElementById('reunion-hora-fin').value = '11:00';
+      document.getElementById('reunion-videollamada').checked = true;
+      document.getElementById('reunion-invitar').checked = true;
+      document.getElementById('reunion-meet-actual').style.display = 'none';
     }
     document.getElementById('modal-reunion').style.display = 'flex';
   }
@@ -3891,7 +4052,19 @@
     btn.textContent = t('calendario.guardando');
     btn.disabled = true;
 
-    const datos = { titulo: titulo, fecha: fecha, subcomite: subcomite || null, descripcion: descripcion || null };
+    const hora = document.getElementById('reunion-hora').value || '10:00';
+    let horaFin = document.getElementById('reunion-hora-fin').value || '';
+    if (!horaFin || horaFin <= hora) {
+      const [hh, mm] = hora.split(':').map(Number);
+      horaFin = String(Math.min(23, hh + 1)).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+    }
+    const conMeet = document.getElementById('reunion-videollamada').checked;
+    const invitar = conMeet && document.getElementById('reunion-invitar').checked;
+    if (conMeet) btn.textContent = t('calendario.creandoMeet');
+    const datos = {
+      titulo: titulo, fecha: fecha, subcomite: subcomite || null, descripcion: descripcion || null,
+      hora: hora, hora_fin: horaFin, videollamada: conMeet ? 'si' : 'no', invitar: invitar ? 'si' : 'no'
+    };
     const { error } = esEdicion
       ? await db.from('reuniones').update(datos).eq('id', Number(idTexto))
       : await db.from('reuniones').insert(datos);
@@ -3900,7 +4073,7 @@
     btn.disabled = false;
 
     if (error) {
-      errorEl.textContent = t('calendario.errorGuardar');
+      errorEl.textContent = (error.message && error.message.indexOf('Calendar') !== -1) ? error.message : t('calendario.errorGuardar');
       errorEl.style.display = 'block';
       console.error(error);
       return;
@@ -4223,7 +4396,7 @@
   }
 
   cargarActividadReciente();
-  setInterval(cargarActividadReciente, 25000);
+  setInterval(cargarActividadReciente, 60000);
 
   // ============ BASE JURÍDICA: DOCUMENTOS ADICIONALES ============
   // Reutiliza la tabla "documentos" y el mismo cubo de almacenamiento que la pestaña
@@ -4475,5 +4648,98 @@
   }
 </script>
 
+<script>
+  // ============ MEJORAS: GOOGLE MEET Y ENLACES ============
+  Object.assign(TRADUCCIONES.es, {
+    'calendario.horaInicio': 'Hora de inicio',
+    'calendario.horaFin': 'Hora de fin',
+    'calendario.crearMeet': 'Videollamada con Google Meet',
+    'calendario.invitarCorreo': 'Enviar invitación por correo a los miembros',
+    'calendario.creandoMeet': 'Creando videollamada...',
+    'calendario.unirseMeet': 'Unirse a la videollamada (Google Meet)',
+    'calendario.unirseCorto': 'Unirse por Meet',
+    'mensajeria.videollamada': 'Videollamada',
+    'mensajeria.videollamadaTitulo': 'Iniciar videollamada de Google Meet con este grupo',
+    'mensajeria.confirmVideollamada': '¿Iniciar ahora una videollamada de Google Meet con el grupo «{grupo}»? Se publicará el enlace en el chat.',
+    'mensajeria.videollamadaIniciada': '🎥 Videollamada de Google Meet iniciada. Únase aquí:',
+    'mensajeria.errorVideollamada': 'No se pudo crear la videollamada. Inténtelo de nuevo.'
+  });
+  Object.assign(TRADUCCIONES.pt, {
+    'calendario.horaInicio': 'Hora de início',
+    'calendario.horaFin': 'Hora de fim',
+    'calendario.crearMeet': 'Videochamada com Google Meet',
+    'calendario.invitarCorreo': 'Enviar convite por e-mail aos membros',
+    'calendario.creandoMeet': 'A criar videochamada...',
+    'calendario.unirseMeet': 'Entrar na videochamada (Google Meet)',
+    'calendario.unirseCorto': 'Entrar no Meet',
+    'mensajeria.videollamada': 'Videochamada',
+    'mensajeria.videollamadaTitulo': 'Iniciar videochamada do Google Meet com este grupo',
+    'mensajeria.confirmVideollamada': 'Iniciar agora uma videochamada do Google Meet com o grupo «{grupo}»? A ligação será publicada no chat.',
+    'mensajeria.videollamadaIniciada': '🎥 Videochamada do Google Meet iniciada. Entre aqui:',
+    'mensajeria.errorVideollamada': 'Não foi possível criar a videochamada. Tente novamente.'
+  });
+  if (typeof aplicarIdioma === 'function') aplicarIdioma();
+
+  // Al entrar por primera vez con el código, se cargan los datos (por seguridad,
+  // el servidor ya no entrega nada a quien no ha entrado con un código válido).
+  function recargarDatosTrasEntrar() {
+    try {
+      cargarDirectorio();
+      cargarMuro();
+      cargarProximasReunionesMuro();
+      cargarReuniones();
+      if (document.getElementById('reunion-subcomite').options.length <= 1) cargarSubcomitesParaSelector();
+      cargarActividadReciente();
+    } catch (e) { console.error(e); }
+  }
+
+  // Convierte las direcciones web de un texto (ya escapado) en enlaces que se pueden pulsar.
+  function enlazarTexto(html) {
+    return String(html || '').replace(/(https?:\/\/[^\s<]+)/g, function (url) {
+      return '<a href="' + url + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;font-weight:600;">' + url + '</a>';
+    });
+  }
+
+  async function iniciarVideollamadaGrupo() {
+    if (!grupoActualChat) return;
+    const nombreGrupo = nombresGruposChat[grupoActualChat] || grupoActualChat;
+    if (!confirm(t('mensajeria.confirmVideollamada', { grupo: nombreGrupo }))) return;
+    const btn = document.getElementById('btn-videollamada-grupo');
+    btn.disabled = true;
+    // Se abre la pestaña ya (los navegadores bloquean las ventanas abiertas más tarde).
+    let ventana = null;
+    try { ventana = window.open('', '_blank'); } catch (e) {}
+    const r = await llamarServidor({ op: 'videollamada', titulo: 'Videollamada — ' + nombreGrupo });
+    btn.disabled = false;
+    if (r.error || !r.data || !r.data.meet_link) {
+      if (ventana) ventana.close();
+      alert((r.error && r.error.message && r.error.message.indexOf('Calendar') !== -1) ? r.error.message : t('mensajeria.errorVideollamada'));
+      return;
+    }
+    const enlace = r.data.meet_link;
+    if (ventana) ventana.location.href = enlace;
+    const rolQuienEnvia = (usuarioActual && typeof etiquetaRol === 'function') ? etiquetaRol(usuarioActual.codigo_acceso || '') : '';
+    await db.from('mensajes').insert({
+      grupo: grupoActualChat,
+      remitente_nombre: (usuarioActual && usuarioActual.nombre_completo) || t('comun.usuarioGenerico'),
+      remitente_rol: rolQuienEnvia,
+      remitente_codigo: usuarioActual && usuarioActual.codigo_acceso,
+      contenido: t('mensajeria.videollamadaIniciada') + ' ' + enlace,
+      archivo_nombre: null,
+      archivo_url: null
+    });
+    cargarMensajesGrupo(grupoActualChat, false);
+  }
+
+  // Los enlaces fijos que apuntaban a la antigua base de datos se cambian por su copia en Google Drive.
+  (function () {
+    const enlaces = Array.from(document.querySelectorAll('a[href*="supabase.co/storage"]'));
+    if (enlaces.length === 0) return;
+    llamarServidor({ op: 'traducirUrls', urls: enlaces.map(a => a.getAttribute('href')) }).then(function (r) {
+      const mapa = (r && r.data) || {};
+      enlaces.forEach(a => { const nueva = mapa[a.getAttribute('href')]; if (nueva) a.setAttribute('href', nueva); });
+    });
+  })();
+</script>
 </body>
 </html>
