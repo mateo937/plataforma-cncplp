@@ -127,7 +127,6 @@ function obtenerPaginaHtml_() {
 
 /** Ejecutar tras subir un index.html nuevo a GitHub para verlo al momento. */
 function refrescarPagina() {
-  soloEditor_();
   CacheService.getScriptCache().remove('pagina_partes');
   Logger.log('Listo: la próxima vez que se abra la plataforma se cargará la versión nueva de GitHub.');
 }
@@ -1486,10 +1485,16 @@ function instalarAccesoMensual() {
   Logger.log('Aprobadores (reciben las solicitudes): ' + (correosAprobadores_().join(', ') || 'ninguno con correo'));
 }
 
-/** Las funciones de mantenimiento solo pueden ejecutarse desde el editor de Apps Script. */
+/**
+ * Las funciones de mantenimiento solo se ejecutan si antes se ha creado en
+ * «Configuración del proyecto → Propiedades de la secuencia de comandos» la propiedad
+ * MANTENIMIENTO = si. Se borra sola al usarse, así nadie puede lanzarlas desde la web.
+ */
+var MANTENIMIENTO_ABIERTO = false;  // solo dura una ejecución
 function soloEditor_() {
-  let activo = '';
-  try { activo = Session.getActiveUser().getEmail(); } catch (e) {}
-  const dueno = Session.getEffectiveUser().getEmail();
-  if (!activo || activo !== dueno) throw new Error('Solo puede ejecutarse desde el editor de Apps Script.');
+  if (MANTENIMIENTO_ABIERTO) return;
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('MANTENIMIENTO') !== 'si') throw new Error('Para ejecutar esto, cree antes la propiedad MANTENIMIENTO = si en Configuración del proyecto.');
+  props.deleteProperty('MANTENIMIENTO');
+  MANTENIMIENTO_ABIERTO = true;
 }
