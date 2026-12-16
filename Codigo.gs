@@ -53,7 +53,7 @@ const ESQUEMAS = {
   'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el'],
   'paises': ['id', 'codigo', 'orden', 'nombre', 'nombre_pt', 'bandera', 'capital', 'datos', 'actualizado'],
   '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira'],
-  '_accesos': ['id', 'creado', 'correo', 'codigo', 'nombre', 'cargo', 'estado', 'clave', 'aprobado_por', 'aprobado_el', 'expira']
+  '_accesos': ['id', 'creado', 'correo', 'codigo', 'nombre', 'cargo', 'estado', 'clave', 'clave_enviada', 'aprobado_por', 'aprobado_el', 'expira']
 };
 
 // Grupos de permisos por el prefijo del código interno de cada cargo.
@@ -1002,6 +1002,12 @@ function pedirAcceso_(correo, nombre, cargo) {
   const c = normalizarCorreo_(correo);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c)) throw new Error('Escriba un correo electrónico válido.');
   const vig = accesoVigente_(c);
+  if (vig && vig.clave_enviada === 'no') {
+    limitar_('acc_reenv_' + c, 6, 3600, 'Ha pedido demasiadas claves. Espere una hora.');
+    enviarClave_(c, personasPorCorreo_(c)[0] || null, vig.clave, vig.expira, true);
+    conBloqueo_(() => actualizar_('_accesos', { clave_enviada: 'si' }, [['eq', 'id', vig.id]]));
+    return { estado: 'activo', enviado: true, correo: ocultarCorreo_(c), expira: vig.expira };
+  }
   if (vig) return { estado: 'activo', correo: ocultarCorreo_(c), expira: vig.expira };
   const p = personasPorCorreo_(c)[0] || null;
   if (p && autorizaSolo_(p.codigo_acceso)) {
@@ -1050,7 +1056,7 @@ function concederAcceso_(correo, persona, aprobadoPor, idSolicitud) {
   const expira = new Date(Date.now() + DIAS_ACCESO * 86400000).toISOString();
   // Las claves anteriores de este correo dejan de valer.
   actualizar_('_accesos', { estado: 'sustituido' }, [['eq', 'correo', c], ['eq', 'estado', 'aprobado']]);
-  const datos = { codigo: persona.codigo_acceso, estado: 'aprobado', clave: clave, aprobado_por: aprobadoPor, aprobado_el: ahoraIso_(), expira: expira };
+  const datos = { codigo: persona.codigo_acceso, estado: 'aprobado', clave: clave, clave_enviada: 'si', aprobado_por: aprobadoPor, aprobado_el: ahoraIso_(), expira: expira };
   let fila;
   if (idSolicitud) fila = actualizar_('_accesos', datos, [['eq', 'id', idSolicitud]])[0];
   else fila = insertar_('_accesos', Object.assign({ creado: ahoraIso_(), correo: c, nombre: persona.nombre_completo || '', cargo: persona.rol || '' }, datos))[0];
@@ -1066,16 +1072,18 @@ function enviarClave_(correo, persona, clave, expira, obligatorio) {
       '<p>Su clave personal es:</p>' +
       '<p style="font-size:30px;font-weight:700;letter-spacing:6px;color:#0A2540;margin:14px 0">' + clave + '</p>' +
       '<p>Para entrar: abra <b>tinyurl.com/CNCPLP-GE</b>, escriba su correo (<b>' + escaparHtmlServidor_(correo) + '</b>) y esta clave.</p>' +
-      '<p style="color:#5B6B7F">La clave es válida hasta el <b>' + fechaCorta_(expira) + '</b> (' + DIAS_ACCESO + ' días). Guarde este correo. Después tendrá que pedir acceso de nuevo. No la comparta con nadie.</p>'), obligatorio);
+      '<p style="color:#5B6B7F">La clave es válida hasta el <b>' + fechaCorta_(expira) + '</b> (' + DIAS_ACCESO + ' días). Sirve en todos sus dispositivos. Si pulsa «Salir», esta clave deja de valer y al volver a entrar recibirá otra nueva. Pasados los ' + DIAS_ACCESO + ' días tendrá que pedir acceso de nuevo. No la comparta con nadie.</p>'), obligatorio);
 }
 
 function reenviarClave_(correo) {
   const c = normalizarCorreo_(correo);
   const vig = accesoVigente_(c);
   if (!vig) throw new Error('Este correo no tiene un acceso autorizado en este momento.');
-  limitar_('acc_reenv_' + c, 3, 3600, 'Ya le hemos reenviado la clave varias veces. Revise también la carpeta de spam.');
+  limitar_('acc_reenv_' + c, 6, 3600, 'Ya le hemos enviado varias claves. Espere una hora y revise también la carpeta de spam.');
   const p = personasPorCorreo_(c)[0] || null;
-  enviarClave_(c, p, vig.clave, vig.expira, true);
+  const nueva = String(Math.floor(100000 + Math.random() * 900000));
+  conBloqueo_(() => actualizar_('_accesos', { clave: nueva, clave_enviada: 'si' }, [['eq', 'id', vig.id]]));
+  enviarClave_(c, p, nueva, vig.expira, true);
   return { enviado: true, correo: ocultarCorreo_(c) };
 }
 
@@ -1226,7 +1234,13 @@ function cerrarSesionServidor_(token) {
   CacheService.getScriptCache().remove(claveCacheToken_(token));
   conBloqueo_(() => {
     const h = hoja_('_sesiones');
-    leerTabla_('_sesiones').filter(f => f.token === token).sort((a, b) => b.__fila - a.__fila).forEach(f => h.deleteRow(f.__fila));
+    const filas = leerTabla_('_sesiones').filter(f => f.token === token);
+    filas.sort((a, b) => b.__fila - a.__fila).forEach(f => h.deleteRow(f.__fila));
+    // Al salir, la clave usada deja de valer: para volver a entrar se pide una nueva de 6 cifras.
+    filas.forEach(f => {
+      const vig = accesoVigente_(f.correo);
+      if (vig) actualizar_('_accesos', { clave: String(Math.floor(100000 + Math.random() * 900000)), clave_enviada: 'no' }, [['eq', 'id', vig.id]]);
+    });
   });
   return true;
 }

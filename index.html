@@ -761,7 +761,7 @@
           <input type="text" inputmode="numeric" maxlength="6" id="input-clave-acceso" class="clave-input" placeholder="••••••" autocomplete="one-time-code" onkeydown="if(event.key==='Enter')verificarClaveAccesoV2()">
         </div>
         <button class="btn-acceso-primario" id="btn-verificar-clave" onclick="verificarClaveAccesoV2()">Entrar</button>
-        <div class="enlace-cambiar"><span onclick="reenviarClaveV2()">¿No encuentra la clave? Reenviármela</span></div>
+        <div class="enlace-cambiar"><span onclick="reenviarClaveV2()">¿Cerró sesión o no encuentra la clave? Pedir una clave nueva</span></div>
         <div class="enlace-cambiar"><span onclick="volverCorreoV2()">← Cambiar correo</span></div>
       </div>
       <div id="error-codigo" style="display:none;color:#C8312B;font-size:13px;margin-top:10px;font-weight:600;"></div>
@@ -1473,31 +1473,41 @@
       } catch (e) { return null; }
     }
 
+    // Se habla con el servidor por internet directamente (sin depender de la cuenta de Google
+    // abierta en el navegador). Si eso fallara, se usa el canal interno de Google como respaldo.
+    let usarCanalGoogle = false;
+    function porGoogle(cuerpo) {
+      return new Promise(function (resolver) {
+        google.script.run
+          .withSuccessHandler(function (texto) {
+            try { resolver(JSON.parse(texto)); }
+            catch (e) { resolver({ data: null, error: { message: 'Respuesta no válida del servidor' } }); }
+          })
+          .withFailureHandler(function (e) {
+            resolver({ data: null, error: { message: String((e && e.message) || e) } });
+          })
+          .api(cuerpo);
+      });
+    }
+    function porInternet(cuerpo, intento) {
+      return fetch(URL_SERVIDOR_GOOGLE, {
+        method: 'POST', credentials: 'omit', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: cuerpo
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).catch(function (e) {
+        if (EN_GOOGLE) { usarCanalGoogle = true; return porGoogle(cuerpo); }
+        if ((intento || 0) < 2) return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () { return porInternet(cuerpo, (intento || 0) + 1); });
+        return { data: null, error: { message: 'No hay conexión con el servidor. Compruebe su internet e inténtelo de nuevo.' } };
+      });
+    }
     function llamarServidor(peticion) {
       peticion.sesion = codigoSesion();
       const cuerpo = JSON.stringify(peticion);
-      if (EN_GOOGLE) {
-        return new Promise(function (resolver) {
-          google.script.run
-            .withSuccessHandler(function (texto) {
-              try { resolver(JSON.parse(texto)); }
-              catch (e) { resolver({ data: null, error: { message: 'Respuesta no válida del servidor' } }); }
-            })
-            .withFailureHandler(function (e) {
-              resolver({ data: null, error: { message: String((e && e.message) || e) } });
-            })
-            .api(cuerpo);
-        });
-      }
-      if (!URL_SERVIDOR_GOOGLE) {
-        return Promise.resolve({ data: null, error: { message: 'Falta configurar URL_SERVIDOR_GOOGLE' } });
-      }
-      return fetch(URL_SERVIDOR_GOOGLE, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: cuerpo
-      }).then(function (r) { return r.json(); })
-        .catch(function (e) { return { data: null, error: { message: String(e) } }; });
+      if (EN_GOOGLE && (usarCanalGoogle || !URL_SERVIDOR_GOOGLE)) return porGoogle(cuerpo);
+      return porInternet(cuerpo, 0);
     }
     window.llamarServidor = llamarServidor;
 
@@ -5037,7 +5047,7 @@
     if (d.estado === 'activo') {
       mostrarPasoClaveV2(d.enviado
         ? 'Le hemos enviado su clave a ' + d.correo + ' (revise también el spam). Es válida hasta el ' + fechaV2(d.expira) + '.'
-        : 'Escriba su clave personal de 6 cifras (la recibió por correo). Es válida hasta el ' + fechaV2(d.expira) + '.');
+        : 'Escriba su clave personal de 6 cifras (la última que recibió por correo). Su acceso es válido hasta el ' + fechaV2(d.expira) + '.');
     } else if (d.estado === 'pendiente') {
       verPasoV2('sub-pendiente');
       document.getElementById('texto-pendiente').textContent = 'Cuando la Coordinación la autorice, recibirá en ' + (d.correo || correoAcceso) + ' su clave personal, válida durante un mes. Revise también la carpeta de spam.';
@@ -5073,7 +5083,7 @@
     if (!correoAcceso) { volverCorreoV2(); return; }
     const r = await llamarServidor({ op: 'reenviarClave', correo: correoAcceso });
     if (r.error) { mostrarErrorCodigo(r.error.message); return; }
-    document.getElementById('texto-clave-enviada').textContent = 'Le hemos reenviado su clave a ' + r.data.correo + '. Revise también la carpeta de spam.';
+    document.getElementById('texto-clave-enviada').textContent = 'Le hemos enviado una clave nueva a ' + r.data.correo + ' (la anterior ya no vale). Revise también la carpeta de spam.';
   };
   window.volverCorreoV2 = function () { verPasoV2('sub-correo'); };
   window.verificarClaveAccesoV2 = async function () {
