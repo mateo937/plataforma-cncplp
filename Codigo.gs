@@ -2035,7 +2035,21 @@ const PAISES_NOTICIAS = {
   PT: { n: 'Portugal', hl: 'pt-PT', gl: 'PT' }, ST: { n: 'São Tomé e Príncipe', hl: 'pt-PT', gl: 'PT' }, TL: { n: 'Timor-Leste', hl: 'pt-PT', gl: 'PT' }
 };
 const CLAVES_ALTA = /(cimeira|cumbre|c[úu]pula|secret[áa]ri[oa][ -]executiv|secretario ejecutivo|conselho de ministros|consejo de ministros|reuni[ãa]o ministerial|reuni[óo]n ministerial|presid[êe]ncia|presidencia|guin[ée] equatorial|guinea ecuatorial|mobilidade|movilidad|ades[ãa]o|observador|estatuto|declara[çc][ãa]o|declaraci[óo]n|resolu[çc]|fundo especial|fondo especial|plano estrat[ée]gico|dia da l[íi]ngua|golpe|transi[çc][ãa]o|transici[óo]n|elei[çc][õo]es|elecciones|miss[ãa]o de observa|acordo|acuerdo|coopera[çc][ãa]o|cooperaci[óo]n)/ig;
-const CLAVES_GOBIERNO = /(nomead[oa]|empossad[oa]|toma(u)? posse|tomada de posse|exonerad[oa]|demiss[ãa]o|demitid[oa]|remodela[çc][ãa]o|novo governo|nova ministra|novo ministro|primeir[oa][- ]ministr[oa]|destitu[íi]d[oa]|ren[úu]ncia|nombrad[oa]|cesad[oa]|nuevo gobierno|toma de posesi[óo]n|destituid[oa]|dimite|dimisi[óo]n|remodelaci[óo]n|nuev[oa] ministr[oa])/i;
+const CLAVES_GOBIERNO = /(nomeia|nomeou|nombra|exonera|empossa|nomead[oa]|empossad[oa]|toma(u)? posse|tomada de posse|exonerad[oa]|demiss[ãa]o|demitid[oa]|remodela[çc][ãa]o|novo governo|nova ministra|novo ministro|primeir[oa][- ]ministr[oa]|destitu[íi]d[oa]|ren[úu]ncia|nombrad[oa]|cesad[oa]|nuevo gobierno|toma de posesi[óo]n|destituid[oa]|dimite|dimisi[óo]n|remodelaci[óo]n|nuev[oa] ministr[oa])/i;
+
+const TOKENS_PAIS = {
+  AO: /angol|luanda|louren[çc]o/i, BR: /brasil|lula|planalto|alckmin/i, CV: /cabo verde|cabo-verd|caboverd|praia/i, GW: /guin[ée]-?bissau|guineense|bissau/i,
+  GQ: /guinea ecuatorial|ecuatoguinean|malabo|obiang|osa nsue/i, MZ: /mo[çc]ambi|maputo|chapo/i, PT: /portug|montenegro|lisboa|s\u00e3o bento|bel[ée]m/i,
+  ST: /s[ãa]o tom|santomens|s[ãa]o-tomens|santo tom[ée]/i, TL: /timor|xanana|ramos-horta|d[íi]li/i
+};
+const NIVEL_GOBIERNO = /(ministr|governo|gobierno|gabinete|primeir[oa][- ]ministr|primer ministro|secret[áa]ri[oa] de estado|secretario de estado|vice-?presidente|vicepresidente|presidente da rep[úu]blica|presidente de la rep[úu]blica|chefe de estado|executivo)/i;
+/** Solo se considera posible cambio de Gobierno si el titular habla del país, del nivel ministerial y de un nombramiento, cese o nuevo Gobierno. */
+function esCambioGobierno_(titulo, cod) {
+  const t = String(titulo || '');
+  if (!TOKENS_PAIS[cod] || !TOKENS_PAIS[cod].test(t)) return false;
+  if (!NIVEL_GOBIERNO.test(t) || !CLAVES_GOBIERNO.test(t)) return false;
+  return !/(israel|netanyahu|eisenkot|espanha|espa[ñn]a|macau|eua|trump|fran[çc]a|alemanha|reitor|universidade|instituto de|servi[çc]os de|embaixad|embajad)/i.test(t);
+}
 
 function leerRss_(consulta, hl, gl) {
   const ceid = gl + ':' + (hl.indexOf('-') !== -1 ? hl.split('-')[0] : hl);
@@ -2078,6 +2092,9 @@ function actualizarNoticias() {
   if (!MANTENIMIENTO_ABIERTO && Date.now() - ultima < 20 * 60 * 1000) return { omitido: true };
   props.setProperty('NOTICIAS_ULTIMA', String(Date.now()));
   hoja_('noticias');
+  // Limpieza de avisos de Gobierno que no cumplen el filtro (p. ej. noticias de otros países)
+  const ruido = leerColumnas_('noticias', ['id', 'titulo', 'tema', 'categoria']).filter(f => f.categoria === 'gobierno' && !esCambioGobierno_(f.titulo, f.tema)).map(f => f.id);
+  if (ruido.length) conBloqueo_(() => borrar_('noticias', [['in', 'id', ruido]]));
   const existentes = {}; leerColumnas_('noticias', ['id', 'clave']).forEach(f => { existentes[f.clave] = f.id; });
   const nuevas = [];
   const guardar = (n, tema, categoria) => {
@@ -2100,7 +2117,7 @@ function actualizarNoticias() {
     const consultaGob = c.hl === 'es'
       ? '"' + c.n + '" (ministro OR ministra OR gobierno) (nombrado OR nombrada OR cesado OR "nuevo gobierno" OR "toma de posesión" OR remodelación OR decreto) when:21d'
       : '"' + c.n + '" (ministro OR ministra OR governo) (nomeado OR nomeada OR exonerado OR exonerada OR "toma posse" OR "tomou posse" OR remodelação OR "novo governo") when:21d';
-    leerRss_(consultaGob, c.hl, c.gl).filter(n => CLAVES_GOBIERNO.test(n.titulo)).slice(0, 8).forEach(n => { if (guardar(n, cod, 'gobierno')) alertasNuevas.push({ cod: cod, n: n }); });
+    leerRss_(consultaGob, c.hl, c.gl).filter(n => esCambioGobierno_(n.titulo, cod)).slice(0, 8).forEach(n => { if (guardar(n, cod, 'gobierno')) alertasNuevas.push({ cod: cod, n: n }); });
     const actualidad = leerRss_('"' + c.n + '" when:14d', c.hl, c.gl).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 8);
     const fila = filasPaises.find(f => f.codigo === cod);
     if (fila && actualidad.length) {
