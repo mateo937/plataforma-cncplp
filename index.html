@@ -787,8 +787,36 @@
 .vista-toggle{display:flex;gap:4px}.vista-toggle button{border:1px solid var(--gris-linea);background:#fff;border-radius:16px;padding:6px 12px;cursor:pointer;font-family:inherit;font-size:12px}.vista-toggle button.on{background:var(--marino);color:#fff;border-color:var(--marino)}
 .grid-proy{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}.tarjeta-proy{background:#fff;border:1px solid var(--gris-linea);border-radius:12px;padding:14px;cursor:pointer;transition:box-shadow .15s}.tarjeta-proy:hover{box-shadow:0 6px 18px rgba(10,37,64,.10)}
 .tarjeta-proy h4{margin:8px 0 4px;color:var(--marino);font-size:14.5px;line-height:1.3}.tp-cab{display:flex;justify-content:space-between;align-items:center}.tp-fase{font-size:11px;background:#FFF4D6;color:#8A6100;border-radius:6px;padding:2px 7px;font-weight:600}
+.tp-borrar{border:1px solid #F1C8C5;background:#fff;color:#C8312B;border-radius:6px;cursor:pointer;font-size:12px;padding:2px 6px}.tp-borrar:hover{background:#FDECEA}
 .tp-av{display:flex;justify-content:space-between;font-size:12px;color:var(--gris-texto);margin:10px 0 4px}
 @media (max-width: 900px){.elab-grid{grid-template-columns:1fr}.elab-lista{position:static}.pc-top{flex-direction:column}.pc-avance{text-align:left}.proy-resumen{grid-template-columns:repeat(2,1fr)}.pc-fases small{font-size:9.5px}.hoja-previa{padding:22px}}
+
+/* ===== v7: bandeja, noticias y calendario ===== */
+.fila-correo{display:flex;gap:12px;padding:12px 10px;border-bottom:1px solid #EEF1F5;cursor:pointer;border-radius:10px}.fila-correo:hover{background:#F5F8FC}.fila-correo.nuevo .fc-asunto{font-weight:700}
+.av-correo{width:38px;height:38px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;font-size:15px}.av-correo.grande{width:46px;height:46px;font-size:18px}
+.fc-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#1d2733}.fc-top span{font-size:11.5px;color:var(--gris-texto);white-space:nowrap}
+.fc-asunto{font-size:13px;color:#2A3A4D;margin:2px 0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fc-pie{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--gris-texto)}
+.cab-correo{display:flex;gap:12px;align-items:center;padding:10px 0 12px;border-bottom:1px solid #EEF1F5;margin:8px 0 12px;font-size:14px}.cab-correo .sub{font-size:12px;color:var(--gris-texto)}
+.cuerpo-correo.legible{white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;background:#fff;max-height:560px;color:#1d2733}
+.enlace-corto{display:inline-block;background:#EEF3FA;color:#1F5C99;border-radius:6px;padding:0 6px;font-size:12.5px;text-decoration:none;white-space:nowrap}.cita-correo{color:#7A8797}
+.marco-correo{width:100%;min-height:240px;border:1px solid var(--gris-linea);border-radius:10px;background:#fff}
+.noticia{border:1px solid #E6EBF1;border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#fff}.nt-cab{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}.nt-cab .sub{font-size:12px;color:var(--gris-texto)}
+.nt-tit{display:block;font-size:15px;font-weight:700;color:var(--marino);text-decoration:none;line-height:1.35}.nt-tit:hover{text-decoration:underline}.nt-res{font-size:13px;color:#4A5868;margin-top:4px;line-height:1.45}
+.nt-bot{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}.rel{font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px}.rel.alta{background:#FDE2E1;color:#B0413E}.rel.media{background:#FFF2C4;color:#8A6100}.rel.baja{background:#EEF1F5;color:#5A6B7B}
+.mes-grid{background:#fff;border:1px solid var(--gris-linea);border-radius:16px;padding:18px;box-shadow:0 4px 18px rgba(10,37,64,.06)}
+.mes-cabecera h3{font-family:'Source Serif 4',Georgia,serif;font-size:22px!important;color:var(--marino)}
+.dias-semana{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:11.5px!important;letter-spacing:.5px;text-transform:uppercase;color:#5A6B7B;margin-bottom:6px!important}.dias-semana .finde{color:#B0413E}
+.dias-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))!important;gap:0!important;border-top:1px solid #E6EBF1;border-left:1px solid #E6EBF1;border-radius:10px;overflow:hidden}
+.dia-celda{position:relative;min-height:118px;padding:6px 6px 4px;border-right:1px solid #E6EBF1;border-bottom:1px solid #E6EBF1;background:#fff;cursor:pointer;display:flex!important;flex-direction:column;gap:3px;align-items:stretch!important;justify-content:flex-start!important;font-size:12px;aspect-ratio:auto!important;border-radius:0!important;transition:background .12s;overflow:hidden}
+.dia-celda:hover{background:#F5F8FC}.dia-celda.finde{background:#FAFBFD}.dia-celda.otro-mes{background:#F7F8FA;cursor:default}.dia-celda.otro-mes .num-dia{color:#B5BEC9}
+.num-dia{font-weight:600;font-size:12.5px;color:#2A3A4D;align-self:flex-end;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.dia-celda.hoy{background:#F1F6FD!important;border-color:#E6EBF1!important;border-top:0!important;border-left:0!important}.dia-celda{border-top:0!important;border-left:0!important;font-weight:400!important}.dia-celda.hoy .num-dia{background:var(--marino);color:#fff}
+.ev-cal{font-size:10px;line-height:1.22;padding:2px 4px;border-radius:5px;background:color-mix(in srgb,var(--c) 14%,#fff);border-left:3px solid var(--c);color:#1d2733;white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word;cursor:pointer}
+.ev-cal:hover{background:color-mix(in srgb,var(--c) 24%,#fff)}.ev-cal b{color:var(--c);font-weight:700}.ev-mas{font-size:10.5px;color:#1F5C99;font-weight:600;padding-left:4px;cursor:pointer}
+.ev-lista{display:flex;gap:12px;align-items:center;padding:10px;border-left:4px solid var(--c);background:#F7F9FC;border-radius:8px;margin-bottom:8px;cursor:pointer;font-size:13px}.ev-lista .sub{font-size:12px;color:var(--gris-texto)}
+.dia-celda .evento-punto{display:none}
+@media (max-width:900px){.dia-celda{min-height:64px;padding:3px}.ev-cal{font-size:9px;padding:1px 3px}.ev-cal b{display:none}.num-dia{width:20px;height:20px;font-size:11px}}
+.alerta-gob{background:#FFF7E0;border:1px solid #F1D48A;border-radius:12px;padding:12px 16px;margin-bottom:12px;font-size:13.5px}.alerta-gob ul{margin:8px 0 4px 18px;padding:0}.alerta-gob li{margin-bottom:4px}.alerta-gob a{color:#1F5C99}.alerta-gob .sub{font-size:12px;color:#6B5A2A}
 </style>
 <div class="overlay-sidebar" id="overlay-sidebar"></div>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -4133,37 +4161,66 @@
       if (!r.fecha) return;
       const f = parsearFecha(r.fecha);
       const clave = f.anio + '-' + f.mes;
-      if (!eventosPorMes[clave]) eventosPorMes[clave] = [];
-      eventosPorMes[clave].push(f.dia);
+      (eventosPorMes[clave] = eventosPorMes[clave] || []).push(Object.assign({ _dia: f.dia }, r));
     });
   }
-
+  const COLORES_CAL = ['#1F5C99', '#2F7D4F', '#9A5B13', '#6B3FA0', '#B0413E', '#127A7A', '#8A6D10', '#4A5868'];
+  function colorEventoCal(r) {
+    if (!r.subcomite) return '#0A2540';
+    if (/^PROY-/.test(r.subcomite)) return '#C9A227';
+    let h = 0; for (const c of String(r.subcomite)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES_CAL[h % COLORES_CAL.length];
+  }
+  function etiquetaEventoCal(r) {
+    if (!r.subcomite) return t('calendario.general');
+    if (/^PROY-/.test(r.subcomite)) return 'Proyecto';
+    return nombreCompletoSubcomite(r.subcomite);
+  }
   function pintarMes() {
     mesCabecera.textContent = nombresMesActual()[mesActual] + ' ' + anioActual;
+    const cab = document.getElementById('dias-semana-cabecera');
+    if (cab) cab.innerHTML = (idiomaActual === 'pt' ? ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'] : ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']).map((d, i) => '<span' + (i > 4 ? ' class="finde"' : '') + '>' + d + '</span>').join('');
     diasGrid.innerHTML = '';
-    const primerDia = new Date(anioActual, mesActual, 1).getDay();
+    const primerDia = (new Date(anioActual, mesActual, 1).getDay() + 6) % 7; // semana de lunes a domingo
     const diasEnMes = new Date(anioActual, mesActual + 1, 0).getDate();
-    const clave = anioActual + '-' + mesActual;
-    const eventos = eventosPorMes[clave] || [];
-
-    for (let i = 0; i < primerDia; i++) {
+    const diasMesAnterior = new Date(anioActual, mesActual, 0).getDate();
+    const eventos = (eventosPorMes[anioActual + '-' + mesActual] || []).slice().sort((a, b) => String(a.hora || '').localeCompare(String(b.hora || '')));
+    const total = Math.ceil((primerDia + diasEnMes) / 7) * 7;
+    for (let k = 0; k < total; k++) {
+      const d = k - primerDia + 1;
       const celda = document.createElement('div');
-      celda.className = 'dia-celda otro-mes';
-      diasGrid.appendChild(celda);
-    }
-    for (let d = 1; d <= diasEnMes; d++) {
-      const celda = document.createElement('div');
-      celda.className = 'dia-celda';
-      if (anioActual === HOY.anio && mesActual === HOY.mes && d === HOY.dia) celda.classList.add('hoy');
-      celda.textContent = d;
-      if (eventos.includes(d)) {
-        const punto = document.createElement('div');
-        punto.className = 'evento-punto';
-        celda.appendChild(punto);
+      const finde = k % 7 >= 5;
+      if (d < 1 || d > diasEnMes) {
+        celda.className = 'dia-celda otro-mes' + (finde ? ' finde' : '');
+        celda.innerHTML = '<span class="num-dia">' + (d < 1 ? diasMesAnterior + d : d - diasEnMes) + '</span>';
+        diasGrid.appendChild(celda); continue;
       }
+      const esHoy = anioActual === HOY.anio && mesActual === HOY.mes && d === HOY.dia;
+      celda.className = 'dia-celda' + (esHoy ? ' hoy' : '') + (finde ? ' finde' : '');
+      const delDia = eventos.filter(e => e._dia === d);
+      const max = 3;
+      celda.innerHTML = '<span class="num-dia">' + d + '</span>' + delDia.slice(0, max).map(r =>
+        '<div class="ev-cal" style="--c:' + colorEventoCal(r) + '" title="' + escaparHtml((r.hora ? r.hora + ' · ' : '') + r.titulo + ' — ' + etiquetaEventoCal(r)) + '" onclick="event.stopPropagation();abrirModalReunion(' + r.id + ')">' +
+        (r.hora ? '<b>' + escaparHtml(r.hora) + '</b> ' : '') + escaparHtml(r.titulo) + (r.meet_link ? ' 🎥' : '') + '</div>').join('') +
+        (delDia.length > max ? '<div class="ev-mas" onclick="event.stopPropagation();verDiaCalendario(' + d + ')">+' + (delDia.length - max) + ' más</div>' : '');
+      celda.onclick = () => nuevaReunionEnDia(d);
+      celda.title = delDia.length ? '' : (idiomaActual === 'pt' ? 'Clique para agendar uma reunião' : 'Pulse para programar una reunión este día');
       diasGrid.appendChild(celda);
     }
   }
+  window.nuevaReunionEnDia = function (d) {
+    abrirModalReunion();
+    document.getElementById('reunion-fecha').value = anioActual + '-' + String(mesActual + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  };
+  window.verDiaCalendario = function (d) {
+    const lista = (eventosPorMes[anioActual + '-' + mesActual] || []).filter(e => e._dia === d).sort((a, b) => String(a.hora || '').localeCompare(String(b.hora || '')));
+    let m = document.getElementById('modal-dia-cal');
+    if (!m) { m = document.createElement('div'); m.id = 'modal-dia-cal'; m.className = 'modal-v2'; document.body.appendChild(m); m.onclick = e => { if (e.target === m) m.classList.remove('abierto'); }; }
+    m.innerHTML = '<div class="caja" style="max-width:520px"><h3 style="margin:0 0 12px;color:var(--marino)">' + d + ' ' + nombresMesActual()[mesActual] + ' ' + anioActual + '</h3>' +
+      lista.map(r => '<div class="ev-lista" style="--c:' + colorEventoCal(r) + '" onclick="document.getElementById(\'modal-dia-cal\').classList.remove(\'abierto\');abrirModalReunion(' + r.id + ')"><b>' + escaparHtml(r.hora || '') + (r.hora_fin ? '–' + escaparHtml(r.hora_fin) : '') + '</b><div><div style="font-weight:600">' + escaparHtml(r.titulo) + '</div><div class="sub">' + escaparHtml(etiquetaEventoCal(r)) + '</div></div>' +
+        (r.meet_link ? '<a class="btn-meet" href="' + r.meet_link + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎥</a>' : '') + '</div>').join('') +
+      '<div class="botones-v2" style="margin-top:12px"><button class="btn-v2 sec" onclick="document.getElementById(\'modal-dia-cal\').classList.remove(\'abierto\')">Cerrar</button><button class="btn-v2" onclick="document.getElementById(\'modal-dia-cal\').classList.remove(\'abierto\');nuevaReunionEnDia(' + d + ')">+ Nueva reunión este día</button></div></div>';
+    m.classList.add('abierto');
+  };
 
   function pintarProximasReuniones() {
     const cont = document.getElementById('lista-eventos-real');
@@ -4177,7 +4234,7 @@
 
     cont.innerHTML = proximas.map(r => {
       const f = parsearFecha(r.fecha);
-      const nombreSub = r.subcomite ? nombreCompletoSubcomite(r.subcomite) : t('calendario.general');
+      const nombreSub = etiquetaEventoCal(r);
       const detalle = (r.hora ? r.hora + ' · ' : '') + nombreSub + (r.descripcion ? ' · ' + r.descripcion : '');
       const botonMeet = r.meet_link
         ? '<a href="' + r.meet_link + '" target="_blank" rel="noopener" onclick="event.stopPropagation();" class="btn-meet">🎥 ' + escaparHtml(t('calendario.unirseCorto')) + '</a>'
@@ -5429,7 +5486,7 @@
   let bandejaCache = [], filtroBandeja = 'todos';
   const ESTADOS_BANDEJA = { sin_repartir: ['Sin repartir', 'rojo'], repartido: ['Repartido', 'azul'], en_tramite: ['En trámite', 'oro'], respondido: ['Respondido', 'verde'], archivado: ['Archivado', 'gris'] };
   async function cargarBandejaDatos() {
-    const { data } = await db.from('bandeja').select('id,fecha,remitente,asunto,estado,asignado_a,plazo,adjuntos').order('fecha', { ascending: false });
+    const { data } = await db.from('bandeja').select('id,fecha,remitente,remitente_original,origen,asunto,estado,asignado_a,plazo,adjuntos,importante').order('fecha', { ascending: false });
     bandejaCache = data || [];
     return bandejaCache;
   }
@@ -5440,15 +5497,82 @@
       if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
     });
   }
+  function nombreRemitente(r) { const t = String(r || '').replace(/["']/g, '').trim(); const m = t.match(/^(.*?)\s*<([^>]+)>/); return m ? (m[1].trim() || m[2]) : t; }
+  function correoRemitente(r) { const m = String(r || '').match(/<([^>]+)>/); return m ? m[1] : (/@/.test(r || '') ? String(r).trim() : ''); }
+  function colorAvatar(t) { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ['#1F5C99', '#2F7D4F', '#9A5B13', '#6B3FA0', '#B0413E', '#127A7A', '#5A6B7B'][h % 7]; }
   function filaBandeja(b) {
     const e = ESTADOS_BANDEJA[b.estado] || ['—', 'gris'];
     const adj = (() => { try { return JSON.parse(b.adjuntos || '[]').length; } catch (x) { return 0; } })();
-    const destino = b.asignado_a ? 'Para: ' + b.asignado_a.split(',').map(nombreGrupo).join(', ') : esc(String(b.remitente || '').replace(/<.*>/, ''));
-    return '<div class="fila-v2" onclick="abrirCorreoV2(' + b.id + ')"><div style="font-size:18px">📨</div><div style="flex:1;min-width:0"><div class="tit">' + esc(b.asunto) + '</div><div class="sub">' + esc(destino) + ' · ' + fechaCorta(b.fecha) + (adj ? ' · 📎 ' + adj : '') + (b.plazo ? ' · plazo ' + esc(b.plazo) : '') + '</div></div><span class="etq ' + e[1] + '">' + e[0] + '</span></div>';
+    const quien = nombreRemitente(b.remitente_original || b.remitente) || 'Sin remitente';
+    const esNoticia = b.origen === 'noticia';
+    const destino = b.asignado_a ? 'Para: ' + b.asignado_a.split(',').map(nombreGrupo).join(', ') : '';
+    return '<div class="fila-correo' + (b.estado === 'sin_repartir' ? ' nuevo' : '') + '" onclick="abrirCorreoV2(' + b.id + ')"><div class="av-correo" style="background:' + (esNoticia ? '#C9A227' : colorAvatar(quien)) + '">' + (esNoticia ? '📰' : esc(quien.charAt(0).toUpperCase())) + '</div>' +
+      '<div style="flex:1;min-width:0"><div class="fc-top"><b>' + esc(quien) + '</b><span>' + fechaCorta(b.fecha) + '</span></div><div class="fc-asunto">' + (b.importante === 'si' ? '★ ' : '') + esc(b.asunto) + '</div>' +
+      '<div class="fc-pie"><span class="etq ' + e[1] + '">' + e[0] + '</span>' + (esNoticia ? '<span class="etq oro">Noticia</span>' : '') + (adj ? '<span>📎 ' + adj + '</span>' : '') + (destino ? '<span>' + esc(destino) + '</span>' : '') + (b.plazo ? '<span>⏰ ' + esc(b.plazo) + '</span>' : '') + '</div></div></div>';
   }
+  // Texto de correo legible: sin enlaces kilométricos, sin cortes de línea a mitad de frase
+  function textoCorreoLegible(t) {
+    let x = String(t || '').replace(/\r/g, '').replace(/(\S)[ \t]+\n(?=[^\s>])/g, '$1 ').replace(/[ \t]+\n/g, '\n').replace(/\[(image|imagen|imagem):[^\]]*\]/gi, '');
+    x = x.replace(/<(https?:\/\/[^>\s]+)>/g, ' $1 ');
+    const lineas = x.split('\n'); const out = [];
+    lineas.forEach(l => { const prev = out.length ? out[out.length - 1] : null;
+      if (prev && prev.trim() && l.trim() && !/[.:;!?»"”)]$/.test(prev.trim()) && /^[a-záéíóúñçãõâêô(«"0-9]/.test(l.trim()) && prev.length > 40) out[out.length - 1] = prev.replace(/\s+$/, '') + ' ' + l.trim(); else out.push(l); });
+    x = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    let html = esc(x).replace(/(https?:\/\/[^\s<]+)/g, u => { let dom = ''; try { dom = new URL(u.replace(/&amp;/g, '&')).hostname.replace(/^www\./, ''); } catch (e) {} return '<a href="' + u + '" target="_blank" rel="noopener" class="enlace-corto">🔗 ' + esc(dom || 'enlace') + '</a>'; });
+    return html.replace(/^(&gt;.*)$/gm, '<span class="cita-correo">$1</span>');
+  }
+  window.verOriginalCorreoV2 = function () { const f = document.getElementById('marco-correo'), t = document.getElementById('texto-correo'); if (!f || !t) return; const html = f.style.display === 'none'; f.style.display = html ? 'block' : 'none'; t.style.display = html ? 'none' : 'block'; document.getElementById('btn-vista-correo').textContent = html ? 'Ver como texto' : 'Ver con formato original'; };
+  function ajustarMarcoCorreo(ifr) { try { const d = ifr.contentDocument; ifr.style.height = Math.min(Math.max(d.documentElement.scrollHeight, d.body.scrollHeight) + 20, 900) + 'px'; d.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; }); } catch (e) {} }
+  window.ajustarMarcoCorreo = ajustarMarcoCorreo;
+
+  // ---------- Noticias internacionales de la CPLP ----------
+  let pestanaBandeja = 'correos', noticiasCache = [], filtroNoticias = 'alta';
+  window.pestanaBandejaV2 = function (p) { pestanaBandeja = p; cargarBandejaV2(); };
+  async function cargarNoticiasV2() {
+    const cont = document.getElementById('contenido-bandeja');
+    cont.innerHTML = '<div class="tarj-v2"><div class="vacio-v2">Cargando noticias...</div></div>';
+    const { data } = await db.from('noticias').select('*').eq('categoria', 'cplp').order('fecha', { ascending: false });
+    noticiasCache = data || [];
+    pintarNoticiasV2();
+  }
+  function pintarNoticiasV2() {
+    const cont = document.getElementById('contenido-bandeja');
+    const lista = noticiasCache.filter(n => n.revisada !== 'descartada' && (filtroNoticias === 'todas' || n.relevancia === filtroNoticias || (filtroNoticias === 'media' && n.relevancia === 'alta')));
+    const ultima = noticiasCache.reduce((m, n) => n.created_at > m ? n.created_at : m, '');
+    cont.innerHTML = '<div class="tarj-v2"><div class="tab-cab"><div><h3 style="margin:0;color:var(--marino)">Noticias internacionales sobre la CPLP</h3><div class="sub" style="font-size:12.5px;color:var(--gris-texto)">Se buscan automáticamente cada 6 horas en la prensa en portugués y español y se ordenan por relevancia. ' +
+      (ultima ? 'Última búsqueda: ' + fechaCorta(ultima) + '.' : '') + ' Las de relevancia alta se pueden pasar a la Bandeja para preparar una Ayuda Memoria.</div></div>' +
+      (esCoordinacionV2() ? '<button class="btn-v2 sec" onclick="buscarNoticiasV2(this)">↻ Buscar ahora</button>' : '') + '</div>' +
+      '<div class="chips-v2" style="margin:10px 0">' + [['alta', 'Relevancia alta'], ['media', 'Alta y media'], ['todas', 'Todas']].map(f => '<span class="chip-v2' + (f[0] === filtroNoticias ? ' on' : '') + '" onclick="filtroNoticiasV2(\'' + f[0] + '\')">' + f[1] + ' (' + noticiasCache.filter(n => n.revisada !== 'descartada' && (f[0] === 'todas' || n.relevancia === f[0] || (f[0] === 'media' && n.relevancia === 'alta'))).length + ')</span>').join('') + '</div>' +
+      (lista.length ? lista.map(n => '<div class="noticia"><div class="nt-cab"><span class="rel ' + n.relevancia + '">' + ({ alta: 'Relevancia alta', media: 'Relevancia media', baja: 'Relevancia baja' }[n.relevancia] || '') + '</span><span class="sub">' + esc(n.fuente || '') + ' · ' + fechaCorta(n.fecha) + '</span></div>' +
+        '<a class="nt-tit" href="' + esc(n.enlace) + '" target="_blank" rel="noopener">' + esc(n.titulo) + '</a>' + (n.resumen && n.resumen.indexOf(n.titulo.slice(0, 30)) === -1 ? '<div class="nt-res">' + esc(n.resumen) + '</div>' : '') +
+        '<div class="nt-bot"><a class="btn-v2 sec mini" href="' + esc(n.enlace) + '" target="_blank" rel="noopener">↗ Leer la noticia</a>' +
+        (esCoordinacionV2() ? (n.revisada === 'bandeja' ? '<span class="etq verde">En la Bandeja</span>' : '<button class="btn-v2 mini" onclick="noticiaABandejaV2(' + n.id + ')">📋 Pasar a la Bandeja (Ayuda Memoria)</button><button class="btn-v2 sec mini" onclick="descartarNoticiaV2(' + n.id + ')">Descartar</button>') : '') + '</div></div>').join('') :
+        '<div class="vacio-v2">No hay noticias con este filtro.' + (noticiasCache.length ? '' : ' La primera búsqueda automática se hará en las próximas horas.') + '</div>') + '</div>';
+  }
+  window.filtroNoticiasV2 = function (f) { filtroNoticias = f; pintarNoticiasV2(); };
+  window.buscarNoticiasV2 = async function (btn) {
+    btn.disabled = true; btn.textContent = 'Buscando…';
+    const r = await llamarServidor({ op: 'actualizarNoticias' });
+    if (r.error) alert(r.error.message);
+    cargarNoticiasV2();
+  };
+  window.noticiaABandejaV2 = async function (id) {
+    const r = await llamarServidor({ op: 'noticiaABandeja', id: id });
+    if (r.error) { alert(r.error.message); return; }
+    pestanaBandeja = 'correos'; await cargarBandejaV2(); abrirCorreoV2(r.data.id);
+  };
+  window.descartarNoticiaV2 = async function (id) {
+    const { error } = await db.from('noticias').update({ revisada: 'descartada' }).eq('id', id);
+    if (error) { alert(error.message); return; }
+    const n = noticiasCache.find(x => x.id === id); if (n) n.revisada = 'descartada'; pintarNoticiasV2();
+  };
   window.cargarBandejaV2 = async function () {
     const cont = document.getElementById('contenido-bandeja');
     await cargarSubcomitesV2();
+    let pest = document.getElementById('pest-bandeja');
+    if (!pest) { pest = document.createElement('div'); pest.id = 'pest-bandeja'; pest.className = 'pest-proy'; cont.parentNode.insertBefore(pest, cont); }
+    pest.innerHTML = '<button class="' + (pestanaBandeja === 'correos' ? 'activa' : '') + '" onclick="pestanaBandejaV2(\'correos\')">📨 Correos de la CPLP</button><button class="' + (pestanaBandeja === 'noticias' ? 'activa' : '') + '" onclick="pestanaBandejaV2(\'noticias\')">📰 Noticias internacionales</button>';
+    if (pestanaBandeja === 'noticias') return cargarNoticiasV2();
     cont.innerHTML = '<div class="grid-v2"><div class="tarj-v2"><div class="chips-v2" id="filtros-bandeja" style="margin-bottom:12px"></div><div id="lista-bandeja"><div class="vacio-v2">Cargando...</div></div></div><div class="tarj-v2" id="detalle-correo"><div class="vacio-v2">Seleccione un correo para verlo y repartirlo.</div></div></div>';
     const filtros = [['todos', 'Todos']].concat(Object.keys(ESTADOS_BANDEJA).map(k => [k, ESTADOS_BANDEJA[k][0]]));
     document.getElementById('filtros-bandeja').innerHTML = filtros.map(f => '<span class="chip-v2' + (f[0] === filtroBandeja ? ' on' : '') + '" onclick="filtrarBandejaV2(\'' + f[0] + '\')">' + f[1] + '</span>').join('');
@@ -5478,8 +5602,7 @@
     let html = '<div style="display:flex;gap:8px;align-items:flex-start"><h3 style="flex:1;margin:0;font-size:15px;color:var(--marino)">' + esc(b.asunto) + '</h3>' +
       (esCoordinacionV2() ? '<button class="btn-abrir" title="Los adjuntos importantes nunca se pasan a texto" style="' + (b.importante === 'si' ? 'color:#B7791F;border-color:#C9A227;' : '') + '" onclick="importanteCorreoV2(' + b.id + ',' + (b.importante === 'si' ? 'false' : 'true') + ')">' + (b.importante === 'si' ? '★ Importante' : '☆ Importante') + '</button>' : (b.importante === 'si' ? '<span style="color:#B7791F">★</span>' : '')) +
       '<span class="etq ' + e[1] + '">' + e[0] + '</span></div>' +
-      '<div class="sub" style="font-size:12px;color:var(--gris-texto);margin:6px 0 12px">De: ' + esc(b.remitente) + ' · ' + fechaCorta(b.fecha) + '</div>' +
-      '<div class="cuerpo-correo">' + enlazarTexto(esc(b.cuerpo || '')) + '</div>';
+      cabeceraCorreo(b) + cuerpoCorreoHtml(b);
     if (adjuntos.length) html += '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">' + adjuntos.map(a => '<a class="btn-abrir" style="text-decoration:none" target="_blank" rel="noopener" href="' + a.url + '">📎 ' + esc(a.nombre) + '</a>').join('') + '</div>';
     if (asignados.length) html += '<div class="aviso-v2 info" style="margin-top:12px">Asignado a: <b>' + asignados.map(nombreGrupo).map(esc).join(', ') + '</b>' + (b.plazo ? ' · Plazo: <b>' + esc(b.plazo) + '</b>' : '') + (b.repartido_por ? '<br>Repartido por ' + esc(b.repartido_por) + ' el ' + fechaCorta(b.repartido_el) : '') + '</div>';
     if (b.ayuda_url) html += '<div style="margin-top:10px"><a class="btn-abrir" style="text-decoration:none;border-color:var(--oro);color:#8a6d10" target="_blank" rel="noopener" href="' + b.ayuda_url + '">📋 Ayuda Memoria (PDF)</a></div>';
@@ -5498,6 +5621,21 @@
     det.innerHTML = html;
     if (window.innerWidth < 900) det.scrollIntoView({ behavior: 'smooth' });
   };
+  function cabeceraCorreo(b) {
+    const quien = nombreRemitente(b.remitente_original || b.remitente), mail = correoRemitente(b.remitente_original || b.remitente);
+    let fechaTxt = ''; try { fechaTxt = new Date(b.fecha).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) {}
+    return '<div class="cab-correo"><div class="av-correo grande" style="background:' + (b.origen === 'noticia' ? '#C9A227' : colorAvatar(quien)) + '">' + (b.origen === 'noticia' ? '📰' : esc(quien.charAt(0).toUpperCase())) + '</div><div style="flex:1;min-width:0"><b>' + esc(quien) + '</b>' + (mail ? ' <span class="sub">&lt;' + esc(mail) + '&gt;</span>' : '') +
+      '<div class="sub">' + esc(fechaTxt) + (b.remitente_original && b.remitente ? ' · reenviado por ' + esc(nombreRemitente(b.remitente)) : '') + '</div></div></div>';
+  }
+  function cuerpoCorreoHtml(b) {
+    const texto = '<div class="cuerpo-correo legible" id="texto-correo">' + textoCorreoLegible(b.cuerpo || '') + '</div>';
+    const enlace = b.enlace ? '<a class="btn-v2 sec mini" style="margin-top:8px;display:inline-block" href="' + esc(b.enlace) + '" target="_blank" rel="noopener">↗ Leer la noticia completa</a>' : '';
+    if (!b.cuerpo_html) return texto + enlace;
+    const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank"><style>body{font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1d2733;margin:12px;word-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%!important}</style></head><body>' + b.cuerpo_html + '</body></html>';
+    return '<div style="text-align:right;margin:-4px 0 6px"><a id="btn-vista-correo" class="enlace-corto" style="cursor:pointer" onclick="verOriginalCorreoV2()">Ver como texto</a></div>' +
+      '<iframe id="marco-correo" class="marco-correo" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcdoc="' + doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '" onload="ajustarMarcoCorreo(this)"></iframe>' +
+      texto.replace('id="texto-correo"', 'id="texto-correo" style="display:none"');
+  }
   window.importanteCorreoV2 = async function (id, valor) {
     const { error } = await db.from('bandeja').update({ importante: valor ? 'si' : null }).eq('id', id);
     if (error) { alert(error.message); return; }
@@ -5796,7 +5934,7 @@
         '<button class="btn-v2 sec" onclick="exportarProyV2(\'pdf\')">📄 Expediente (PDF)</button>' +
         '<button class="btn-v2 sec" onclick="exportarProyV2(\'word\')">⬇ Word</button>' +
         '<button class="btn-v2 sec" onclick="generarDocumentoProyectoV2()">🇵🇹 Proposta (modelo CPLP)</button>' +
-        (esAdminProy() ? '<button class="btn-v2 sec peligro" onclick="borrarProyectoV2()" title="Eliminar el proyecto">🗑</button>' : '') +
+        (esAdminProy() ? '<button class="btn-v2 sec peligro" onclick="borrarProyectoV2()">🗑 Eliminar proyecto</button>' : '') +
       '</div></div>' +
       '<div class="pest-proy">' + tabs.map(t => '<button class="' + (t[0] === tabProy ? 'activa' : '') + '" onclick="tabProyV2(\'' + t[0] + '\')">' + esc(t[1]) + '</button>').join('') + '</div>' +
       '<div id="cuerpo-tab-proy"></div>';
@@ -6292,12 +6430,23 @@
       '<div class="sub" style="margin:4px 2px 10px">' + lista.length + ' resultado(s)</div>' +
       (!proyectosCache.length ? '<div class="tarj-v2 vacio-v2">Todavía no hay proyectos ni actividades.<br><br><button class="btn-v2 oro" onclick="nuevoProyectoV2()">+ Crear el primero</button></div>' :
         fp.vista === 'tabla' ? '<div class="tarj-v2 tabla-scroll"><table class="tabla-v2"><thead><tr><th>Título</th><th>Tipo</th><th>Subcomité</th><th>Fase</th><th>Avance</th><th>Insumos pend.</th><th>Actualizado</th></tr></thead><tbody>' +
-          lista.map(p => { const pu = datosLista(p); return '<tr style="cursor:pointer" onclick="abrirProyectoV2(' + p.id + ')"><td><b>' + esc(p.titulo || 'Sin título') + '</b></td><td>' + esc(TIPO_PROY_ES[p.tipo] || p.tipo || '') + '</td><td>' + esc(p.subcomite ? nombreGrupo(p.subcomite) : 'Coordinación') + '</td><td>' + esc(FASES_PROY[p.fase]) + '</td><td>' + (pu.avance || 0) + '%</td><td>' + (pu.insumos_pend || 0) + '</td><td>' + fechaCorta(p.updated_at) + '</td></tr>'; }).join('') + '</tbody></table></div>' :
+          lista.map(p => { const pu = datosLista(p); return '<tr style="cursor:pointer" onclick="abrirProyectoV2(' + p.id + ')"><td>' + (puedeBorrarProy(p) ? '<button class="tp-borrar" style="float:right" title="Eliminar proyecto" onclick="event.stopPropagation();borrarProyectoListaV2(' + p.id + ')">🗑</button>' : '') + '<b>' + esc(p.titulo || 'Sin título') + '</b></td><td>' + esc(TIPO_PROY_ES[p.tipo] || p.tipo || '') + '</td><td>' + esc(p.subcomite ? nombreGrupo(p.subcomite) : 'Coordinación') + '</td><td>' + esc(FASES_PROY[p.fase]) + '</td><td>' + (pu.avance || 0) + '%</td><td>' + (pu.insumos_pend || 0) + '</td><td>' + fechaCorta(p.updated_at) + '</td></tr>'; }).join('') + '</tbody></table></div>' :
         '<div class="grid-proy">' + lista.map(p => { const pu = datosLista(p), color = p.tipo === 'Programa' ? 'verde' : p.tipo === 'Ação Pontual' ? 'oro' : 'azul';
-          return '<div class="tarjeta-proy" onclick="abrirProyectoV2(' + p.id + ')"><div class="tp-cab"><span class="etq ' + color + '">' + esc(TIPO_PROY_ES[p.tipo] || p.tipo || '—') + '</span><span class="tp-fase">' + esc(FASES_PROY[p.fase]) + '</span></div><h4>' + esc(p.titulo || 'Sin título') + '</h4><div class="sub">' + esc(p.subcomite ? nombreGrupo(p.subcomite) : 'Coordinación General') + '</div>' +
+          return '<div class="tarjeta-proy" onclick="abrirProyectoV2(' + p.id + ')"><div class="tp-cab"><span class="etq ' + color + '">' + esc(TIPO_PROY_ES[p.tipo] || p.tipo || '—') + '</span><span style="display:flex;gap:6px;align-items:center"><span class="tp-fase">' + esc(FASES_PROY[p.fase]) + '</span>' + (puedeBorrarProy(p) ? '<button class="tp-borrar" title="Eliminar proyecto" onclick="event.stopPropagation();borrarProyectoListaV2(' + p.id + ')">🗑</button>' : '') + '</span></div><h4>' + esc(p.titulo || 'Sin título') + '</h4><div class="sub">' + esc(p.subcomite ? nombreGrupo(p.subcomite) : 'Coordinación General') + '</div>' +
             '<div class="tp-av"><span>Avance</span><b>' + (pu.avance || 0) + '%</b></div><div class="barra-v2"><i style="width:' + (pu.avance || 0) + '%"></i></div><div class="sub" style="margin-top:8px">' + (pu.insumos_pend ? '<b style="color:#B7791F">' + pu.insumos_pend + '</b> insumos pendientes · ' : '') + 'actualizado ' + fechaCorta(p.updated_at) + '</div></div>'; }).join('') + '</div>');
     if (fp._foco) { const i = cont.querySelector('.filtros-proy input'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); fp._foco = false; }
   }
+  function puedeBorrarProy(p) { return esCoordinacionV2() || String(p.creado_por || '').toUpperCase() === yoCodigo(); }
+  window.borrarProyectoListaV2 = async function (id) {
+    const p = proyectosCache.find(x => x.id === id);
+    if (!confirm('¿Eliminar definitivamente «' + ((p && p.titulo) || 'Sin título') + '» con todas sus secciones, insumos, comentarios y documentos? No se puede deshacer.')) return;
+    const { data } = await db.from('proyectos').select('*').eq('id', id).maybeSingle();
+    if (!data) return;
+    let datos = {}; try { datos = JSON.parse(data.datos || '{}'); } catch (e) {}
+    proyectoActual = { id: id, fila: data, d: datos }; await cargarRelacionadosProy();
+    const conf = window.confirm; window.confirm = () => true;
+    try { await borrarProyectoV2(); } finally { window.confirm = conf; }
+  };
   window.filtroProyV2 = function (k, v, foco) { filtroProy[k] = v; filtroProy._foco = !!foco; pintarListaProyectos(); };
 
   // --- Editor de texto tipo Word ---
@@ -6697,11 +6846,13 @@
     cont.innerHTML = '<div class="vacio-v2">Cargando...</div>';
     const { data } = await db.from('paises').select('*').order('orden');
     paisesCache = (data || []).map(p => { let d = {}; try { d = JSON.parse(p.datos || '{}'); } catch (x) {} return Object.assign({}, p, { d }); });
+    const { data: alertas } = await db.from('noticias').select('id,titulo,enlace,fuente,fecha,tema,revisada').eq('categoria', 'gobierno');
+    alertasGobV2 = (alertas || []).filter(a => !a.revisada);
     cont.innerHTML = '<div class="cplp-cabecera">' + (L.cplp ? '<img src="' + L.cplp + '" alt="CPLP">' : '') + '<div style="flex:1"><b style="color:var(--marino);font-size:15px">Comunidade dos Países de Língua Portuguesa</b><div class="datos" style="margin-top:8px">' +
       '<div><span>Fundación</span>17 de julio de 1996 (Lisboa)</div><div><span>Estados miembros</span>9</div><div><span>Secretaria Ejecutiva</span>Maria de Fátima Jardim (Angola)</div><div><span>Presidencia de turno</span>Timor Oriental</div><div><span>Sede</span>Lisboa, Portugal</div></div></div></div>' +
       '<div class="grid-paises">' + paisesCache.map(p => '<div class="pais-card" onclick="verPaisV2(\'' + p.codigo + '\')"><div class="bandera-img" style="background-image:url(https://flagcdn.com/w320/' + (CODIGOS_BANDERA[p.codigo] || '') + '.png)"></div><div class="info"><b>' + esc(p.nombre) + '</b><span>' + esc(p.capital) + ' · ' + esc((p.d.ficha || {})['Población'] || '') + '</span></div></div>').join('') + '</div>';
   };
-  let pestPais = 'resumen';
+  let pestPais = 'resumen', alertasGobV2 = [];
   function mapaPaisHtml(p) {
     const b = p.d.bbox; if (!b || b.length !== 4) return '';
     const url = 'https://www.openstreetmap.org/export/embed.html?bbox=' + b.join('%2C') + '&layer=mapnik';
@@ -6715,7 +6866,7 @@
     const ficha = p.d.ficha || {};
     const gob = p.d.gobierno || { miembros: [] };
     const inst = p.d.instituciones || [];
-    const pests = [['resumen', 'Resumen y mapa'], ['historia', 'Historia'], ['politica', 'Política'], ['gobierno', 'Gobierno (' + (gob.miembros || []).length + ')'], ['instituciones', 'Instituciones'], ['economia', 'Economía'], ['sociedad', 'Sociedad y cultura'], ['relaciones', 'Relación con Guinea Ecuatorial']];
+    const pests = [['resumen', 'Resumen y mapa'], ['historia', 'Historia'], ['politica', 'Política'], ['gobierno', 'Gobierno (' + (gob.miembros || []).length + ')'], ['instituciones', 'Instituciones'], ['economia', 'Economía'], ['sociedad', 'Sociedad y cultura'], ['actualidad', 'Actualidad' + ((p.d.actualidad || []).length ? ' (' + p.d.actualidad.length + ')' : '')], ['relaciones', 'Relación con Guinea Ecuatorial']];
     const P = t => t ? String(t).split(/\n+/).map(x => '<p>' + esc(x) + '</p>').join('') : '';
     let cuerpo = '';
     if (pestPais === 'resumen') {
@@ -6733,6 +6884,10 @@
     } else if (pestPais === 'historia' || pestPais === 'politica' || pestPais === 'economia') {
       const tit = { historia: 'Historia', politica: 'Sistema político y actualidad', economia: 'Economía' }[pestPais];
       cuerpo = '<div class="tarj-v2 lectura-pais"><div class="seccion-pais"><h4>' + tit + '</h4>' + (P(p.d[pestPais]) || '<p>Sin datos.</p>') + '</div></div>';
+    } else if (pestPais === 'actualidad') {
+      const act = p.d.actualidad || [];
+      cuerpo = '<div class="tarj-v2 lectura-pais"><div class="seccion-pais"><h4>Actualidad</h4><p class="sub" style="text-indent:0;font-size:12.5px;color:var(--gris-texto)">Noticias recientes sobre ' + esc(p.nombre) + ' que la plataforma recoge automáticamente de la prensa cada 6 horas' + (p.d.actualidad_fecha ? ' (última actualización: ' + fechaCorta(p.d.actualidad_fecha) + ')' : '') + '.</p></div>' +
+        (act.length ? act.map(n => '<div class="noticia"><div class="nt-cab"><span class="sub">' + esc(n.f || '') + ' · ' + fechaCorta(n.d) + '</span></div><a class="nt-tit" href="' + esc(n.u) + '" target="_blank" rel="noopener">' + esc(n.t) + '</a></div>').join('') : '<div class="vacio-v2">La primera actualización automática llegará en las próximas horas.</div>') + '</div>';
     } else if (pestPais === 'sociedad') {
       cuerpo = '<div class="tarj-v2 lectura-pais"><div class="seccion-pais">' + [['sociedad', 'Sociedad'], ['cultura', 'Cultura']].map(s => p.d[s[0]] ? '<h4>' + s[1] + '</h4>' + P(p.d[s[0]]) : '').join('') + '</div></div>';
     } else {
@@ -6740,9 +6895,18 @@
     }
     cont.innerHTML = '<div class="botones-v2" style="justify-content:space-between;margin-bottom:12px"><button class="btn-v2 sec" onclick="cargarPaisesV2()">← Todos los países</button>' + (esCoordinacionV2() ? '<button class="btn-v2 sec" onclick="editarPaisV2(\'' + p.codigo + '\')">✎ Editar información</button>' : '') + '</div>' +
       '<div class="cab-pais"><img src="https://flagcdn.com/w160/' + (CODIGOS_BANDERA[p.codigo] || '') + '.png" alt=""><div><h2>' + esc(p.nombre) + '</h2><div>' + esc(p.nombre_pt || '') + ' · Capital: ' + esc(p.capital || '') + ' · ' + esc(ficha['Población'] || '') + '</div></div></div>' +
+      (function () { const al = alertasGobV2.filter(a => a.tema === p.codigo); if (!al.length) return '';
+        return '<div class="alerta-gob"><b>⚠ Posibles cambios en el Gobierno detectados automáticamente</b><div class="sub">La plataforma ha encontrado estas noticias. Compruébelas y, si procede, actualice la lista del Gobierno.</div><ul>' +
+          al.slice(0, 6).map(a => '<li><a href="' + esc(a.enlace) + '" target="_blank" rel="noopener">' + esc(a.titulo) + '</a> <span class="sub">(' + esc(a.fuente || '') + ', ' + fechaCorta(a.fecha) + ')</span></li>').join('') + '</ul>' +
+          (esCoordinacionV2() ? '<div class="botones-v2"><button class="btn-v2" onclick="editarPaisV2(\'' + p.codigo + '\')">✎ Actualizar el Gobierno</button><button class="btn-v2 sec" onclick="revisarAlertasPaisV2(\'' + p.codigo + '\')">✓ Revisado, sin cambios pendientes</button></div>' : '') + '</div>'; })() +
       '<div class="pest-pais">' + pests.map(t => '<button class="' + (t[0] === pestPais ? 'activa' : '') + '" onclick="verPaisV2(\'' + p.codigo + '\',\'' + t[0] + '\')">' + t[1] + '</button>').join('') + '</div>' + cuerpo +
       '<div style="font-size:11.5px;color:var(--gris-texto);margin-top:12px">Actualizado: ' + esc(p.actualizado || '') + (p.d.fuentes ? ' · Fuentes: ' + esc(p.d.fuentes) : '') + '</div>';
     if (!pest) window.scrollTo(0, 0);
+  };
+  window.revisarAlertasPaisV2 = async function (codigo) {
+    const r = await llamarServidor({ op: 'revisarAlertasPais', codigo: codigo });
+    if (r.error) { alert(r.error.message); return; }
+    alertasGobV2 = alertasGobV2.filter(a => a.tema !== codigo); verPaisV2(codigo, pestPais);
   };
   window.filtrarGobPais = function (q) {
     q = (q || '').toLowerCase();
@@ -6779,6 +6943,7 @@
     const { error } = await db.from('paises').update({ datos: JSON.stringify(d), actualizado: new Date().toISOString().slice(0, 10) }).eq('id', id);
     if (error) { alert(error.message); return; }
     cerrarModalV2('modal-pais-v2');
+    if (alertasGobV2.some(a => a.tema === p.codigo)) await llamarServidor({ op: 'revisarAlertasPais', codigo: p.codigo });
     await cargarPaisesV2(); verPaisV2(p.codigo);
   };
 

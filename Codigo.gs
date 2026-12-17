@@ -51,7 +51,8 @@ const ESQUEMAS = {
   'muro_likes': ['id', 'created_at', 'post_id', 'autor_codigo'],
   '_archivos': ['ruta', 'file_id', 'url', 'url_antigua', 'created_at'],
   'proyectos': ['id', 'created_at', 'updated_at', 'titulo', 'tipo', 'tipologia', 'subcomite', 'estado', 'equipo', 'creado_por', 'creado_por_nombre', 'puntuacion', 'datos'],
-  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el', 'importante', 'ayuda_memoria', 'ayuda_url'],
+  'bandeja': ['id', 'created_at', 'gmail_id', 'fecha', 'remitente', 'asunto', 'cuerpo', 'adjuntos', 'estado', 'asignado_a', 'plazo', 'notas', 'repartido_por', 'repartido_el', 'importante', 'ayuda_memoria', 'ayuda_url', 'cuerpo_html', 'remitente_original', 'origen', 'enlace'],
+  'noticias': ['id', 'created_at', 'clave', 'titulo', 'enlace', 'fuente', 'fecha', 'resumen', 'tema', 'categoria', 'puntuacion', 'relevancia', 'revisada'],
   'paises': ['id', 'codigo', 'orden', 'nombre', 'nombre_pt', 'bandera', 'capital', 'datos', 'actualizado'],
   '_sesiones': ['token', 'codigo', 'correo', 'creado', 'expira'],
   'proy_secciones': ['id', 'created_at', 'updated_at', 'proyecto_id', 'clave', 'html', 'estado', 'actualizado_por', 'actualizado_por_nombre'],
@@ -204,6 +205,9 @@ function ejecutarPeticion_(p) {
   if (op === 'archivadoDescartar') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return conBloqueo_(() => actualizar_('_archivado', { estado: 'descartado' }, [['eq', 'id', p.id], ['eq', 'estado', 'pendiente']]).length > 0); }
   if (op === 'bandejaRepartir') return bandejaRepartir_(p.id, p.asignado_a, p.plazo, p.notas, sesion, p.ayuda);
   if (op === 'bandejaEstado') return conBloqueo_(() => bandejaEstado_(p.id, p.estado, p.notas, sesion));
+  if (op === 'noticiaABandeja') return noticiaABandeja_(p.id, sesion);
+  if (op === 'revisarAlertasPais') return revisarAlertasPais_(p.codigo, sesion);
+  if (op === 'actualizarNoticias') { if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la Coordinación'); return actualizarNoticias(); }
   if (op === 'bandejaImportar') { if (!veTodo_(sesion.codigo_acceso)) throw new Error('Solo la coordinación'); return importarCorreoCPLP(); }
   if (op === 'avisarEquipoProyecto') return avisarEquipoProyecto_(p.id, p.nuevos || [], sesion);
 
@@ -280,7 +284,7 @@ function autorizarTabla_(p, sesion) {
     if (p.op === 'delete' && porCodigo && String(filtros[0][2]).toUpperCase() === yo) throw new Error('No puede borrarse a sí mismo');
     return;
   }
-  if ((p.tabla === 'Subcomites' || p.tabla === 'paises' || p.tabla === 'metadatos_def') && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar esto');
+  if ((p.tabla === 'Subcomites' || p.tabla === 'paises' || p.tabla === 'metadatos_def' || p.tabla === 'noticias') && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar esto');
   if (p.tabla === 'bandeja' && p.op !== 'select' && !esCoordinacion_(yo)) throw new Error('Solo la coordinación puede modificar la bandeja');
   if (p.tabla === 'mensajes' && p.op === 'insert') {
     const ok = gruposChatPermitidos_(sesion);
@@ -1477,7 +1481,7 @@ function importarCorreoCPLP() {
   hilos.forEach(hilo => {
     hilo.getMessages().forEach(m => {
       const de = m.getFrom();
-      if (/calendar-notification|mailer-daemon|no-reply@accounts\.google|noreply-apps-scripts/i.test(de)) return;
+      if (RUIDO_CORREO.test(de)) return;
       if (yaIds[m.getId()]) return;
       const adjuntos = [];
       m.getAttachments({ includeInlineImages: false }).forEach(a => {
@@ -1488,7 +1492,8 @@ function importarCorreoCPLP() {
       });
       conBloqueo_(() => insertar_('bandeja', {
         gmail_id: m.getId(), fecha: m.getDate().toISOString(), remitente: de, asunto: m.getSubject() || '(sin asunto)',
-        cuerpo: (m.getPlainBody() || '').substring(0, 30000), adjuntos: JSON.stringify(adjuntos), estado: 'sin_repartir'
+        cuerpo: (m.getPlainBody() || '').substring(0, 30000), cuerpo_html: sanearHtmlCorreo_(m.getBody()), remitente_original: remitenteOriginal_(m.getPlainBody()), origen: 'correo',
+        adjuntos: JSON.stringify(adjuntos), estado: 'sin_repartir'
       }));
       nuevos++;
     });
@@ -1780,7 +1785,7 @@ function limpiarGmailDuplicado_() {
   leerColumnas_('bandeja', ['gmail_id']).forEach(f => { if (f.gmail_id) copiados[f.gmail_id] = true; });
   const hilos = GmailApp.search('label:Plataforma-importado has:attachment older_than:30d', 0, 100);
   const aBorrar = hilos.filter(h => h.getMessages().every(m => {
-    if (!copiados[m.getId()] && !/calendar-notification|mailer-daemon|no-reply@accounts\.google|noreply-apps-scripts/i.test(m.getFrom())) return false;
+    if (!copiados[m.getId()] && !RUIDO_CORREO.test(m.getFrom())) return false;
     return m.getAttachments({ includeInlineImages: false }).every(a => a.getSize() <= 25 * 1024 * 1024);
   }));
   for (let i = 0; i < aBorrar.length; i += 100) GmailApp.moveThreadsToTrash(aBorrar.slice(i, i + 100));
@@ -2017,4 +2022,154 @@ function generarAyudaMemoria_(fila, grupos, plazo, ayuda, sesion) {
     });
   });
   return { url: url, blob: blob, nombre: nombre };
+}
+
+// ============================================================================
+//  NOTICIAS INTERNACIONALES DE LA CPLP Y ACTUALIZACIÓN AUTOMÁTICA DE LOS PAÍSES
+//  (Google Noticias, sin coste; se revisa cada 6 horas)
+// ============================================================================
+const RUIDO_CORREO = /(calendar-notification|mailer-daemon|no-?reply@(accounts\.)?google\.com|noreply-apps-scripts|no-reply@accounts\.google|account-security-noreply@accountprotection\.microsoft|msonlineservicesteam|@communication\.microsoft\.com|no-?reply@youtube|googlecommunityteam|workspace-noreply@google)/i;
+const PAISES_NOTICIAS = {
+  AO: { n: 'Angola', hl: 'pt-PT', gl: 'AO' }, BR: { n: 'Brasil', hl: 'pt-BR', gl: 'BR' }, CV: { n: 'Cabo Verde', hl: 'pt-PT', gl: 'PT' },
+  GW: { n: 'Guiné-Bissau', hl: 'pt-PT', gl: 'PT' }, GQ: { n: 'Guinea Ecuatorial', hl: 'es', gl: 'ES' }, MZ: { n: 'Moçambique', hl: 'pt-PT', gl: 'MZ' },
+  PT: { n: 'Portugal', hl: 'pt-PT', gl: 'PT' }, ST: { n: 'São Tomé e Príncipe', hl: 'pt-PT', gl: 'PT' }, TL: { n: 'Timor-Leste', hl: 'pt-PT', gl: 'PT' }
+};
+const CLAVES_ALTA = /(cimeira|cumbre|c[úu]pula|secret[áa]ri[oa][ -]executiv|secretario ejecutivo|conselho de ministros|consejo de ministros|reuni[ãa]o ministerial|reuni[óo]n ministerial|presid[êe]ncia|presidencia|guin[ée] equatorial|guinea ecuatorial|mobilidade|movilidad|ades[ãa]o|observador|estatuto|declara[çc][ãa]o|declaraci[óo]n|resolu[çc]|fundo especial|fondo especial|plano estrat[ée]gico|dia da l[íi]ngua|golpe|transi[çc][ãa]o|transici[óo]n|elei[çc][õo]es|elecciones|miss[ãa]o de observa|acordo|acuerdo|coopera[çc][ãa]o|cooperaci[óo]n)/ig;
+const CLAVES_GOBIERNO = /(nomead[oa]|empossad[oa]|toma(u)? posse|tomada de posse|exonerad[oa]|demiss[ãa]o|demitid[oa]|remodela[çc][ãa]o|novo governo|nova ministra|novo ministro|primeir[oa][- ]ministr[oa]|destitu[íi]d[oa]|ren[úu]ncia|nombrad[oa]|cesad[oa]|nuevo gobierno|toma de posesi[óo]n|destituid[oa]|dimite|dimisi[óo]n|remodelaci[óo]n|nuev[oa] ministr[oa])/i;
+
+function leerRss_(consulta, hl, gl) {
+  const ceid = gl + ':' + (hl.indexOf('-') !== -1 ? hl.split('-')[0] : hl);
+  const url = 'https://news.google.com/rss/search?q=' + encodeURIComponent(consulta) + '&hl=' + hl + '&gl=' + gl + '&ceid=' + ceid;
+  try {
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() !== 200) return [];
+    return analizarRss_(r.getContentText());
+  } catch (e) { console.error('RSS ' + consulta + ': ' + e); return []; }
+}
+function analizarRss_(xml) {
+  const doc = XmlService.parse(xml);
+  const canal = doc.getRootElement().getChild('channel'); if (!canal) return [];
+  return canal.getChildren('item').map(it => {
+    const fuenteEl = it.getChild('source');
+    let titulo = it.getChildText('title') || '';
+    const fuente = fuenteEl ? fuenteEl.getText() : '';
+    if (fuente && titulo.slice(-(fuente.length + 3)) === ' - ' + fuente) titulo = titulo.slice(0, -(fuente.length + 3));
+    const desc = String(it.getChildText('description') || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    const f = new Date(it.getChildText('pubDate') || '');
+    return { titulo: titulo.trim(), enlace: it.getChildText('link') || '', fuente: fuente, fecha: isNaN(f) ? '' : f.toISOString(), resumen: desc.slice(0, 400) };
+  }).filter(n => n.titulo && n.enlace);
+}
+function puntuarNoticia_(n) {
+  const t = (n.titulo + ' ' + n.resumen).toLowerCase();
+  let p = /cplp|comunidade dos pa[íi]ses de l[íi]ngua portuguesa|comunidad de pa[íi]ses de lengua portuguesa/.test(n.titulo.toLowerCase()) ? 3 : 0;
+  const claves = (t.match(CLAVES_ALTA) || []).map(x => x.toLowerCase()).filter((x, i, l) => l.indexOf(x) === i);
+  p += Math.min(claves.length, 3) * 2;
+  if (/guin[ée] equatorial|guinea ecuatorial|equatorial guinea/.test(t)) p += 4;
+  const dias = n.fecha ? (Date.now() - new Date(n.fecha).getTime()) / 864e5 : 30;
+  if (dias < 3) p += 1;
+  return p;
+}
+function normalizarTitulo_(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90); }
+
+/** Revisa Google Noticias: noticias de la CPLP y cambios de gobierno en los Estados miembros. Se ejecuta cada 6 horas. */
+function actualizarNoticias() {
+  const props = PropertiesService.getScriptProperties();
+  const ultima = Number(props.getProperty('NOTICIAS_ULTIMA') || 0);
+  if (!MANTENIMIENTO_ABIERTO && Date.now() - ultima < 20 * 60 * 1000) return { omitido: true };
+  props.setProperty('NOTICIAS_ULTIMA', String(Date.now()));
+  hoja_('noticias');
+  const existentes = {}; leerColumnas_('noticias', ['id', 'clave']).forEach(f => { existentes[f.clave] = f.id; });
+  const nuevas = [];
+  const guardar = (n, tema, categoria) => {
+    const clave = normalizarTitulo_(n.titulo);
+    if (!clave || existentes[clave]) return false;
+    const p = categoria === 'gobierno' ? 6 + puntuarNoticia_(n) : puntuarNoticia_(n);
+    const fila = { clave: clave, titulo: n.titulo, enlace: n.enlace, fuente: n.fuente, fecha: n.fecha, resumen: n.resumen, tema: tema, categoria: categoria, puntuacion: p,
+      relevancia: p >= 7 ? 'alta' : p >= 4 ? 'media' : 'baja', revisada: '' };
+    existentes[clave] = true; nuevas.push(fila); return true;
+  };
+  // 1) Noticias internacionales sobre la CPLP (portugués y español)
+  leerRss_('CPLP OR "Comunidade dos Países de Língua Portuguesa" when:30d', 'pt-PT', 'PT').forEach(n => guardar(n, 'CPLP', 'cplp'));
+  leerRss_('CPLP when:30d', 'pt-BR', 'BR').forEach(n => guardar(n, 'CPLP', 'cplp'));
+  leerRss_('CPLP OR "Comunidad de Países de Lengua Portuguesa" when:30d', 'es', 'ES').forEach(n => guardar(n, 'CPLP', 'cplp'));
+  // 2) Cada país: cambios en el Gobierno y actualidad
+  const filasPaises = leerTabla_('paises');
+  const alertasNuevas = [];
+  Object.keys(PAISES_NOTICIAS).forEach(cod => {
+    const c = PAISES_NOTICIAS[cod];
+    const consultaGob = c.hl === 'es'
+      ? '"' + c.n + '" (ministro OR ministra OR gobierno) (nombrado OR nombrada OR cesado OR "nuevo gobierno" OR "toma de posesión" OR remodelación OR decreto) when:21d'
+      : '"' + c.n + '" (ministro OR ministra OR governo) (nomeado OR nomeada OR exonerado OR exonerada OR "toma posse" OR "tomou posse" OR remodelação OR "novo governo") when:21d';
+    leerRss_(consultaGob, c.hl, c.gl).filter(n => CLAVES_GOBIERNO.test(n.titulo)).slice(0, 8).forEach(n => { if (guardar(n, cod, 'gobierno')) alertasNuevas.push({ cod: cod, n: n }); });
+    const actualidad = leerRss_('"' + c.n + '" when:14d', c.hl, c.gl).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).slice(0, 8);
+    const fila = filasPaises.find(f => f.codigo === cod);
+    if (fila && actualidad.length) {
+      let d = {}; try { d = JSON.parse(fila.datos || '{}'); } catch (e) {}
+      d.actualidad = actualidad.map(n => ({ t: n.titulo, u: n.enlace, f: n.fuente, d: n.fecha }));
+      d.actualidad_fecha = new Date().toISOString();
+      conBloqueo_(() => actualizar_('paises', { datos: JSON.stringify(d) }, [['eq', 'id', fila.id]]));
+    }
+  });
+  if (nuevas.length) conBloqueo_(() => nuevas.forEach(f => insertar_('noticias', f)));
+  // 3) Aviso a la Coordinación cuando hay posibles cambios de Gobierno o noticias de relevancia alta
+  const altas = nuevas.filter(f => f.categoria === 'cplp' && f.relevancia === 'alta');
+  if (alertasNuevas.length || altas.length) {
+    const coord = leerTabla_(TABLA_PERSONAS).filter(p => p.correo && esCoordinacion_(p.codigo_acceso)).map(p => p.correo);
+    if (coord.length) {
+      const nombre = cod => { const f = filasPaises.find(x => x.codigo === cod); return f ? f.nombre : cod; };
+      enviarCorreo_(coord.join(','), 'CN-CPLP: ' + (alertasNuevas.length ? alertasNuevas.length + ' posible(s) cambio(s) de Gobierno' : '') + (alertasNuevas.length && altas.length ? ' y ' : '') + (altas.length ? altas.length + ' noticia(s) relevante(s) de la CPLP' : ''),
+        plantillaCorreo_('Novedades detectadas automáticamente',
+          (alertasNuevas.length ? '<p><b>Posibles cambios en los Gobiernos de los Estados miembros</b> (revise y actualice la ficha del país en la plataforma):</p><ul>' + alertasNuevas.map(a => '<li><b>' + escaparHtmlServidor_(nombre(a.cod)) + ':</b> <a href="' + a.n.enlace + '">' + escaparHtmlServidor_(a.n.titulo) + '</a> <i>(' + escaparHtmlServidor_(a.n.fuente) + ')</i></li>').join('') + '</ul>' : '') +
+          (altas.length ? '<p><b>Noticias de relevancia alta sobre la CPLP</b> (puede pasarlas a la Bandeja para preparar una Ayuda Memoria):</p><ul>' + altas.map(n => '<li><a href="' + n.enlace + '">' + escaparHtmlServidor_(n.titulo) + '</a> <i>(' + escaparHtmlServidor_(n.fuente) + ')</i></li>').join('') + '</ul>' : '')));
+    }
+  }
+  // Limpieza: se guardan las noticias de los últimos 120 días
+  const limite = new Date(Date.now() - 120 * 864e5).toISOString();
+  const viejas = leerColumnas_('noticias', ['id', 'fecha', 'created_at']).filter(f => (f.fecha || f.created_at) < limite).map(f => f.id);
+  if (viejas.length) conBloqueo_(() => borrar_('noticias', [['in', 'id', viejas]]));
+  return { nuevas: nuevas.length, gobierno: alertasNuevas.length };
+}
+
+function noticiaABandeja_(id, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la Coordinación');
+  const n = leerTabla_('noticias').find(f => String(f.id) === String(id));
+  if (!n) throw new Error('Noticia no encontrada');
+  const ya = leerColumnas_('bandeja', ['id', 'gmail_id']).find(f => f.gmail_id === 'noticia-' + n.id);
+  if (ya) return { id: ya.id };
+  const fila = conBloqueo_(() => insertar_('bandeja', {
+    gmail_id: 'noticia-' + n.id, fecha: n.fecha || new Date().toISOString(), remitente: (n.fuente || 'Prensa internacional') + ' (noticia)', origen: 'noticia', enlace: n.enlace,
+    asunto: n.titulo, cuerpo: (n.resumen ? n.resumen + '\n\n' : '') + 'Fuente: ' + (n.fuente || '') + (n.fecha ? ' · ' + fechaCorta_(n.fecha) : '') + '\nNoticia completa: ' + n.enlace,
+    adjuntos: '[]', estado: 'sin_repartir'
+  }))[0];
+  conBloqueo_(() => actualizar_('noticias', { revisada: 'bandeja' }, [['eq', 'id', n.id]]));
+  return { id: fila.id };
+}
+function revisarAlertasPais_(codigo, sesion) {
+  if (!esCoordinacion_(sesion.codigo_acceso)) throw new Error('Solo la Coordinación');
+  const ids = leerColumnas_('noticias', ['id', 'tema', 'categoria', 'revisada']).filter(f => f.tema === codigo && f.categoria === 'gobierno' && !f.revisada).map(f => f.id);
+  if (ids.length) conBloqueo_(() => actualizar_('noticias', { revisada: 'si' }, [['in', 'id', ids]]));
+  return { revisadas: ids.length };
+}
+function instalarNoticias() {
+  soloEditor_();
+  hoja_('noticias');
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'actualizarNoticias').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('actualizarNoticias').timeBased().everyHours(6).create();
+  const r = actualizarNoticias();
+  Logger.log('✅ NOTICIAS ACTIVADAS (cada 6 horas). Nuevas: ' + r.nuevas + ' · posibles cambios de Gobierno: ' + r.gobierno);
+}
+
+/** Limpia el HTML de un correo para mostrarlo con seguridad (sin scripts ni formularios). */
+function sanearHtmlCorreo_(html) {
+  let h = String(html || '');
+  h = h.replace(/<(script|iframe|object|embed|form|noscript)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<\/?(script|iframe|object|embed|form|meta|link|base|noscript)\b[^>]*>/gi, '');
+  h = h.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
+  return h.length > 45000 ? '' : h;
+}
+/** En los correos reenviados (p. ej. desde la cuenta de Hotmail) busca quién lo envió originalmente. */
+function remitenteOriginal_(texto) {
+  const l = String(texto || '').replace(/\r/g, '').split('\n').slice(0, 80);
+  const i = l.findIndex(x => /(forwarded message|mensagem encaminhada|mensaje reenviado|mensaje original|original message|^\s*_{5,})/i.test(x));
+  const desde = l.slice(i >= 0 ? i : 0).find(x => /^\s*\*?(de|from)\s*:\s*\*?/i.test(x));
+  return desde ? desde.replace(/^\s*\*?(de|from)\s*:\s*\*?/i, '').replace(/[*\[\]]/g, '').trim().slice(0, 200) : '';
 }
